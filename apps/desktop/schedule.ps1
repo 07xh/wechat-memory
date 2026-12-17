@@ -24,6 +24,9 @@ if ($Action -eq 'Status') {
     & $exe -X utf8 $scriptPath $path --status
     exit $LASTEXITCODE
 }
+$exe = Join-Path (Split-Path $exe) 'pythonw.exe'
+if (!(Test-Path -LiteralPath $exe)) { throw 'pythonw.exe required for silent scheduling' }
+$scriptPath = Join-Path $PSScriptRoot 'background.py'
 $arguments = '-X utf8 "' + $scriptPath + '" "' + $path + '"'
 if ($Action -eq 'Plan') {
     [pscustomobject]@{Task=$name; Program=$exe; Arguments=$arguments; IntervalMinutes=15}

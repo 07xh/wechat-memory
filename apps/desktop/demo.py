@@ -10,7 +10,7 @@ WINDOW = (GROUP, 1800000000, 1800000400)
 
 def demo(mode="demo"):
     proc = subprocess.Popen([sys.executable, "-I", str(Path(__file__).with_name("demo_provider.py")), mode],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     return LocalClient(proc, {GROUP})
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import sys
 
-FILES = """launcher.py audit.py batch.py connect.py dashboard.py demo.py demo_provider.py example.json
+FILES = """window.py background.py launcher.py audit.py batch.py connect.py dashboard.py demo.py demo_provider.py example.json
 local_client.py preview.py receipt.py resources.py review.py rules.py schedule.ps1
 scheduled.py snapshot_run.py task_subject.py""".split()
 
@@ -24,6 +24,8 @@ def build(out):
     shutil.copyfile(src / "install.py", out / "install.py")
     for filename in ("LICENSE", "README.md"):
         shutil.copyfile(src.parents[1] / filename, out / filename)
+    (out / "WeChatMemory.pyw").write_text(
+        'import sys, pathlib\nsys.path.insert(0,str(pathlib.Path(__file__).resolve().parent/"payload"))\nfrom window import main\nmain()\n', encoding="utf8")
     (out / "Install.cmd").write_bytes(b'@echo off\r\npython -X utf8 "%~dp0install.py" install\r\npause\r\n')
     (out / "Rollback.cmd").write_bytes(b'@echo off\r\npython -X utf8 "%~dp0install.py" rollback\r\npause\r\n')
 

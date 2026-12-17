@@ -135,6 +135,12 @@ plan 不指定 --html 时在终端输出 JSON 明细。HTML 含过滤后的通�
 
 相同来源在单次报告内去重。多个来源的同主题消息仍保留，便于核对跨群转发。标题归一化、来源指纹均不作为正式任务身份。取消、改期、多任务匹配等保留人工复核。只读建议不会创建、修改、完成或删除滴答任务，也不会推进同步游标。
 
+## Windows 图形工作台
+
+推荐完整解压后直接双击 WeChatMemory.pyw。使用带 Tcl/Tk、pythonw.exe 和 .pyw 文件关联的 Windows Python 3.12+。无需运行 Install.cmd。选择本人维护的本地 JSON 配置，或点击运行演示。下方终端显示内置命令的输出和最近五条调度状态，不提供任意 Shell 命令。手动查询结果只显示在窗口，后台只记录计数、时间和状态到配置旁的 .events.jsonl，超过 128 KB 轮换一份。
+
+已安装版从当前用户 LocalAppData 下 WeChatMemory 目录的 WeChatMemory.pyw 启动。旧计划任务仍可能指向 python.exe，请用新版工作台的启用静默调度按钮确认更新同名任务。旧校序、其他脚本及第三方服务另行打开的窗口不受此设置控制。关闭工作台不影响已注册的静默任务。Install.cmd 和 Rollback.cmd 仍为一次性命令行维护工具。
+
 ## Windows 用户安装包
 
 在 GitHub Actions 的 Offline checks 成功记录中下载 WeChatMemory-Windows，完整解压到本地。需要 Python 3.12 或更高版本，并且命令 python 可用。双击 Install.cmd，工具将核对文件清单并用合成数据试运行，安装到当前用户的 LocalAppData。无需管理员权限。清单用于发现文件损坏，不提供发布者签名。只使用可信构建。

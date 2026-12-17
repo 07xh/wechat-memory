@@ -20,7 +20,7 @@ def start(cmd):
     if (not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) for c in cmd)
             or not Path(cmd[0]).is_absolute() or Path(cmd[0]).suffix.lower() in (".bat", ".cmd")):
         raise ValueError("请指定绝对可执行路径")
-    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    return subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, shell=False)
 
 

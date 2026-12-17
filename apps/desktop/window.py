@@ -1,0 +1,197 @@
+"""Desktop console for the read-only commands."""
+from datetime import datetime
+import json
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
+
+from background import events_path
+
+BASE = Path(__file__).resolve().parent
+PYTHON = Path(sys.executable).with_name("python.exe") if sys.platform == "win32" else Path(sys.executable)
+HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LABELS = {"ok":"完成", "partial":"部分失败", "failed":"失败", "cached":"本轮已检查",
+          "catching_up":"补查中", "error":"运行异常"}
+
+
+class Console:
+    def __init__(self, root):
+        self.root = root
+        root.title("微信记忆  ·  本地工作台")
+        root.geometry("920x640")
+        root.minsize(760, 510)
+        root.configure(bg="#eff3f7")
+        root.option_add("*Font", "{Microsoft YaHei UI} 10")
+        self.config = Path.home() / "wechat-memory-local.json"
+        self.bus = queue.Queue()
+        self.busy = False
+        self.marker = None
+        self.state = tk.StringVar(value="就绪")
+        top = tk.Frame(root, bg="#153347", padx=22, pady=16)
+        top.pack(fill="x")
+        tk.Label(top, text="微信记忆", fg="white", bg="#153347",
+                 font=("Microsoft YaHei UI", 17, "bold")).pack(side="left")
+        tk.Label(top, textvariable=self.state, fg="#8de3cb", bg="#153347").pack(side="right")
+        body = ttk.Frame(root, padding=16)
+        body.pack(fill="both", expand=True)
+        self.name = tk.StringVar()
+        def line():
+            frame = ttk.Frame(body)
+            frame.pack(fill="x", pady=5)
+            return frame
+        bar = line()
+        ttk.Label(bar, textvariable=self.name).pack(side="left")
+        ttk.Button(bar, text="选择配置", command=self.choose).pack(side="right")
+        bar = line()
+        for label, cmd in [("运行演示","demo"),("消息预览","preview"),("滴答对账","audit"),
+                           ("通知复核","plan"),("调度状态","status"),("启用静默调度","Install"),
+                           ("停用调度","Remove")]:
+            ttk.Button(bar, text=label, command=lambda c=cmd:self.start(c)).pack(side="left",padx=2)
+        bar = line()
+        self.group = ttk.Combobox(bar, state="readonly", width=18)
+        self.group.pack(side="left")
+        self.keyword = ttk.Entry(bar)
+        self.keyword.pack(side="left", expand=True, fill="x", padx=8)
+        self.keyword.bind("<Return>", lambda _:self.start("search"))
+        ttk.Button(bar, text="查最近 24 小时", command=lambda:self.start("search")).pack(side="left")
+        bar = line()
+        ttk.Label(bar, text="运行终端   /   只读").pack(side="left")
+        ttk.Button(bar, text="清屏", command=self.clear).pack(side="right")
+        self.log = ScrolledText(body, wrap="word", bg="#102433", fg="#dceaf1", padx=14, pady=12,
+                                font=("Microsoft YaHei UI", 10), state="disabled", relief="flat")
+        self.log.pack(fill="both", expand=True)
+        self.refresh()
+        self.poll()
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def close(self):
+        if self.busy:
+            messagebox.showinfo("运行中", "请等待本次只读操作完成后再关闭。")
+        else:
+            self.root.destroy()
+
+    def clear(self):
+        self.log.configure(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.configure(state="disabled")
+
+    def write(self, text):
+        self.log.configure(state="normal")
+        self.log.insert("end", datetime.now().strftime("%H:%M:%S  ") + text + "\n")
+        if int(self.log.index("end").split(".")[0]) > 3500:
+            self.log.delete("1.0","1000.0")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def choose(self):
+        if self.busy:
+            return
+        path = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
+        if path:
+            self.config = Path(path)
+            self.marker = None
+            self.clear()
+            self.refresh()
+
+    def refresh(self):
+        self.name.set(self.config.name)
+        self.group.set("")
+        self.group["values"] = ()
+        try:
+            names = list(json.loads(self.config.read_text(encoding="utf-8-sig"))["groups"])
+            self.group["values"] = names
+            self.group.current(0)
+            self.write("已加载群代号。请仅使用本人维护的配置，配置可启动本机程序。")
+        except Exception:
+            self.write("未加载有效配置。可先运行演示，无需登录。")
+
+    def start(self, cmd):
+        if self.busy:
+            return
+        if cmd != "demo" and cmd != "Remove" and not self.config.is_file():
+            self.write("请先选择本机配置文件。")
+            return
+        args = [str(PYTHON), "-u", "-X", "utf8"]
+        if cmd in ("Install", "Remove"):
+            if not messagebox.askyesno("计划任务", "确认更新本用户的静默对账计划？" if cmd=="Install" else "确认停用本用户的微信记忆对账计划？"):
+                return
+            args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File",
+                    str(BASE/"schedule.ps1"), "-Action", cmd, "-Config", str(self.config)]
+        elif cmd == "demo":
+            args.append(str(BASE/"demo.py"))
+        elif cmd == "status":
+            args += [str(BASE/"scheduled.py"), str(self.config), "--status"]
+        else:
+            args += [str(BASE/"connect.py"), cmd, str(self.config)]
+            if cmd == "search":
+                if not self.keyword.get().strip() or not self.group.get():
+                    self.write("请选择群并输入关键词。")
+                    return
+                args += ["--group="+self.group.get(), "--keyword="+self.keyword.get()]
+        self.busy = True
+        self.state.set("运行中")
+        self.write("开始执行  " + cmd)
+        threading.Thread(target=self.worker, args=(args,cmd), daemon=True).start()
+
+    def worker(self, args, cmd):
+        try:
+            with subprocess.Popen(args, creationflags=HIDDEN, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, encoding="utf8", errors="replace") as proc:
+                for line in proc.stdout:
+                    if cmd in ("Install", "Remove"):
+                        continue
+                    try:
+                        line = json.dumps(json.loads(line), ensure_ascii=False, indent=2)
+                    except ValueError:
+                        pass
+                    self.bus.put(line.rstrip()[:40000])
+                code = proc.wait()
+            self.bus.put((code,cmd))
+        except OSError:
+            self.bus.put("无法启动，请检查 Python 或 PowerShell。")
+            self.bus.put((1,cmd))
+
+    def poll(self):
+        while not self.bus.empty():
+            event = self.bus.get()
+            if isinstance(event, tuple):
+                code,cmd = event
+                self.busy = False
+                self.state.set("就绪")
+                self.write("执行完成" if not code else f"{cmd} 未全部完成，退出码 {code}")
+            else:
+                self.write(event)
+        self.root.after(120,self.poll)
+
+    def monitor(self):
+        try:
+            path = events_path(self.config)
+            stamp = path.stat().st_mtime_ns
+            if stamp != self.marker:
+                lines = path.read_text(encoding="utf8").splitlines()
+                history = lines[-5:] if self.marker is None else lines[-1:]
+                for line in history:
+                    e = json.loads(line)
+                    when = datetime.fromtimestamp(e["ts"]).strftime("%m-%d %H:%M")
+                    self.write(f"后台 {when}  {LABELS.get(e['status'],'未知')}  检查 {e.get('checked',0)} 群，失败 {e.get('failed',0)} 群")
+                self.marker = stamp
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            pass
+        self.root.after(3000,self.monitor)
+
+
+def main():
+    root = tk.Tk()
+    app = Console(root)
+    app.monitor()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

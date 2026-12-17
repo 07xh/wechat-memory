@@ -61,6 +61,7 @@ def change(source, root, rollback=False):
         raise ValueError("版本目录损坏")
     smoke(target)
     replace(root / "memory.py", (target / "payload" / "launcher.py").read_bytes())
+    replace(root / "WeChatMemory.pyw", b'import sys,json,pathlib\nr=pathlib.Path(__file__).resolve().parent\nk=json.loads((r/"current.json").read_bytes())[0]\nsys.path.insert(0,str(r/"versions"/k/"payload"))\nfrom window import main\nmain()\n')
     replace(state, json.dumps(([key] + [n for n in history if n != key])[:2]).encode())
     return target / "payload"
 
