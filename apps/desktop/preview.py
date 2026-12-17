@@ -2,6 +2,10 @@
 import json
 
 
+class WindowFull(ValueError):
+    """The provider requires a smaller time range."""
+
+
 def read_pages(fetch, chat, allowed, start, end, max_pages=100):
     if not isinstance(allowed, (set, frozenset)) or not chat or chat not in allowed:
         raise PermissionError("未授权的群")
@@ -23,6 +27,8 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
                     or (offset and count != total)
                     or page.get("has_more") is not (offset + len(rows) < count)):
                 raise ValueError("消息总数变化或分页不完整")
+            if count > max_pages * 300:
+                raise WindowFull("消息量超过窗口容量")
             total = count
         for row in rows:
             ts, ident = row["timestamp"], row["local_id"]
@@ -41,7 +47,7 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
                 or page["next_offset"] != offset + len(rows)):
             raise ValueError("分页不连续")
         offset += len(rows)
-    raise ValueError("超过预览页数上限")
+    raise WindowFull("超过预览页数上限")
 
 
 def search(rows, keyword, limit=20):

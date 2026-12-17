@@ -33,9 +33,11 @@ def run(path, now, runner=execute, status=False):
     if status and not state.exists():
         return {"status": "never"}, 0
     keys = [hashlib.sha256(raw + b"\0" + name.encode()).hexdigest() for name in groups]
-    with closing(sqlite3.connect(state, timeout=0)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("""CREATE TABLE IF NOT EXISTS coverage (
+    source = state.as_uri() + "?mode=ro" if status else state
+    with closing(sqlite3.connect(source, timeout=2 if status else 0, uri=status)) as db, db:
+        db.execute("BEGIN" if status else "BEGIN IMMEDIATE")
+        if not status:
+            db.execute("""CREATE TABLE IF NOT EXISTS coverage (
             key TEXT PRIMARY KEY, until_ts INTEGER, attempted INTEGER,
             result TEXT, candidates INTEGER, review INTEGER)""")
         previous = [db.execute("SELECT until_ts, attempted, result, candidates, review FROM coverage WHERE key=?",
@@ -91,9 +93,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("config", type=Path)
     parser.add_argument("--status", action="store_true")
+    parser.add_argument("--dashboard", action="store_true")
     args = parser.parse_args()
     try:
-        report, code = run(args.config, int(time.time()), status=args.status)
+        now = int(time.time())
+        report, code = run(args.config, now, status=args.status or args.dashboard)
+        if args.dashboard:
+            from dashboard import render
+            path = args.config.resolve(strict=True)
+            names = list(json.loads(path.read_bytes().decode("utf-8-sig"))["groups"])
+            history = report.get("groups", [{"result":"never"} for _ in names])
+            target = path.with_suffix(path.suffix + ".audit.html")
+            if target.is_symlink() or (target.exists() and target.stat().st_nlink != 1):
+                raise ValueError
+            if target.exists() and "<title>微信记忆 · 本地对账</title>" not in target.read_text(encoding="utf-8")[:1024]:
+                raise ValueError
+            target.write_text(render(names, history, now), encoding="utf-8")
+            report = {"status": "dashboard_generated"}
     except (sqlite3.Error, OSError, ValueError, KeyError, TypeError, OverflowError):
         sys.exit("配置、时钟或本地对账状态异常，可能已有对账进程运行")
     print(json.dumps(report))

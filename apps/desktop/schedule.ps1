@@ -1,6 +1,6 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [ValidateSet('Plan','Install','Status','Remove')][string]$Action = 'Plan',
+    [ValidateSet('Plan','Install','Status','Remove','Dashboard')][string]$Action = 'Plan',
     [string]$Config = (Join-Path $HOME 'wechat-memory-local.json')
 )
 $ErrorActionPreference = 'Stop'
@@ -15,6 +15,11 @@ if ($Action -eq 'Remove') {
 $exe = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
 $scriptPath = Join-Path $PSScriptRoot 'scheduled.py'
 $path = (Resolve-Path -LiteralPath $Config).ProviderPath
+if ($Action -eq "Dashboard") {
+    & $exe -X utf8 $scriptPath $path --dashboard
+    if ($LASTEXITCODE -eq 0) { Invoke-Item -LiteralPath ($path + ".audit.html") }
+    return
+}
 if ($Action -eq 'Status') {
     & $exe -X utf8 $scriptPath $path --status
     exit $LASTEXITCODE

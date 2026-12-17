@@ -7,7 +7,7 @@ import time
 from datetime import datetime
 
 from audit import audit, decode
-from preview import read_pages, search
+from preview import read_pages, search, WindowFull
 
 VERSION = "2025-03-26"
 TOOL = "wechat_get_messages"
@@ -113,4 +113,28 @@ class LocalClient:
     def reconcile(self, chat, start, end, tasks):
         with self.lock:
             self.deadline = time.monotonic() + self.timeout
-            return audit(self._page, chat, self.allowed, start, end, tasks)
+            pending = [(start, end)]
+            output = []
+            calls = 0
+
+            def fetch(*args):
+                nonlocal calls
+                calls += 1
+                if calls > 500:
+                    raise ValueError("本轮请求超限")
+                return self._page(*args)
+
+            while pending:
+                left, right = pending.pop()
+                try:
+                    part = audit(fetch, chat, self.allowed, left, right, tasks)
+                except WindowFull:
+                    if left == right:
+                        raise
+                    mid = (left + right) // 2
+                    pending.extend([(mid + 1, right), (left, mid)])
+                    continue
+                if len(output) + len(part) > 30000:
+                    raise ValueError("候选数量超限")
+                output.extend(part)
+            return output
