@@ -94,3 +94,20 @@ python apps/desktop/connect.py file $cfg --group g1 --hours 48 --end $end --item
 ```
 
 将示例 item 替换为清单返回值。file 的 --offset 是字符偏移，按 next_offset 续读，每次最多 3000 字符，最多预览 30000 字符。只接受窗口内唯一同名、已存在、位于授权目录的文件，大小上限 20 MiB。上游根据名称和时间定位文件，仍可能存在窗口外同名文件误配，目录应仅包含允许查看的内容。支持上游已安装解析依赖的 PDF、DOCX、PPTX、XLSX、TXT、CSV、MD 及部分图片文件的尺寸。普通图片消息仅列出记录，不做 OCR。输出仅用于本地核对，文本过滤不能保证清除所有个人信息。
+
+## Windows 登录补查和定时只读对账
+
+先按本地授权服务说明配置两个 stdio 服务并手动跑通 audit。仅使用本机本人控制的配置与程序。以普通用户在仓库根目录执行以下命令，默认 Plan 仅显示计划。Install 才注册或更新本人专用的 WechatMemory-ReadOnlyAudit 任务。
+
+```powershell
+$cfg = Join-Path $HOME 'wechat-memory-local.json'
+$job = '.\apps\desktop\schedule.ps1'
+& $job -Config $cfg
+& $job -Action Install -Config $cfg
+& $job -Action Status -Config $cfg
+# 如需停用，执行 & $job -Action Remove
+```
+
+登录 45 秒后及每 15 分钟触发一次。北京时间 07:00 至 23:00 各刻钟执行，23:00 时段截止 23:15 前，其他时间启动后直接退出。仅登录期间运行，不唤醒电脑。成功群在同一刻钟跳过，失败群保留重试起点。首次回看 72 小时，以后重叠至少一小时。长时间离线每轮最多前进六天，catching_up 表示仍需补查。超出每群 100 页仍需缩小窗口处理。只读覆盖范围不能用作写入游标。
+
+配置旁的 .audit.sqlite 保存摘要键、时间、状态和候选统计，Status 按配置顺序列出结果。更改配置文件内容会重新开始 72 小时回看。计划任务退出 0 表示成功或跳过，2 表示部分失败，1 表示失败。不会创建滴答任务或上传统计，不移除原计划任务。

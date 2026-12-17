@@ -21,6 +21,10 @@ jobs:
       - run: python -m unittest discover -s apps/desktop
       - run: python apps/desktop/demo.py
       - run: python apps/desktop/audit.py apps/desktop/example.json --allow demo
+      - name: Check Windows task plan without registration
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./apps/desktop/schedule.ps1 -Action Plan -Config ./apps/desktop/example.json
   cloud:
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -1,0 +1,100 @@
+"""One local scheduled audit. Stores only read coverage and aggregate counts."""
+import argparse
+from contextlib import closing
+from datetime import datetime
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import time
+from types import SimpleNamespace
+
+from connect import execute, TZ
+
+DAY = 86400
+SLOT = 900
+
+
+def run(path, now, runner=execute, status=False):
+    path = Path(path).resolve(strict=True)
+    raw = path.read_bytes()
+    config = json.loads(raw.decode("utf-8-sig"))
+    groups = config["groups"]
+    if not isinstance(groups, dict) or not 1 <= len(groups) <= 100:
+        raise ValueError
+    state = path.with_suffix(path.suffix + ".audit.sqlite")
+    if state.is_symlink():
+        raise ValueError
+    clock = datetime.fromtimestamp(now, TZ)
+    minute = clock.hour * 60 + clock.minute
+    if not status and not 420 <= minute < 1395:
+        return {"status": "quiet"}, 0
+    if status and not state.exists():
+        return {"status": "never"}, 0
+    keys = [hashlib.sha256(raw + b"\0" + name.encode()).hexdigest() for name in groups]
+    with closing(sqlite3.connect(state, timeout=0)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""CREATE TABLE IF NOT EXISTS coverage (
+            key TEXT PRIMARY KEY, until_ts INTEGER, attempted INTEGER,
+            result TEXT, candidates INTEGER, review INTEGER)""")
+        previous = [db.execute("SELECT until_ts, attempted, result, candidates, review FROM coverage WHERE key=?",
+                               (k,)).fetchone() for k in keys]
+        if status:
+            fields = ("through", "attempted", "result", "candidates", "review")
+            history = []
+            for row in previous:
+                entry = dict(zip(fields, row)) if row else {"result": "never"}
+                if entry["result"] == "failed":
+                    entry["retry_anchor"] = entry.pop("through")
+                history.append(entry)
+            return {"groups": history}, 0
+        jobs = {}
+        outcomes = []
+        for i, row in enumerate(previous):
+            if row and row[0] > now:
+                raise ValueError("clock moved backwards")
+            if row and row[2] == "ok" and row[1] // SLOT == now // SLOT:
+                continue
+            last = row[0] if row else now - 3 * DAY + 3600
+            end = min(now, last + 6 * DAY)
+            hours = min(168, (end - last + 3600 + 3599) // 3600)
+            jobs.setdefault((end, hours), []).append(i)
+        names = list(groups)
+        for (end, hours), indexes in jobs.items():
+            subset = {names[i]: groups[names[i]] for i in indexes}
+            args = SimpleNamespace(command="audit", end=end, hours=hours, voice=False)
+            try:
+                report, _ = runner(dict(config, groups=subset), args)
+                results = report["groups"]
+                if len(results) != len(indexes):
+                    raise ValueError
+            except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                results = [{"status": "unavailable"} for _ in indexes]
+            for i, result in zip(indexes, results):
+                ok = result["status"] == "ok"
+                last = previous[i][0] if previous[i] else now - 3 * DAY + 3600
+                label = ("catching_up" if end < now else "ok") if ok else "failed"
+                db.execute("INSERT OR REPLACE INTO coverage VALUES (?,?,?,?,?,?)",
+                           (keys[i], end if ok else last, now, label,
+                            result.get("candidates") if ok else None, result.get("review") if ok else None))
+                outcomes.append(label)
+        failed = outcomes.count("failed")
+        skipped = len(keys) - len(outcomes)
+        label = ("failed" if failed == len(keys) else "partial" if failed else
+                 "catching_up" if "catching_up" in outcomes else "cached" if not outcomes else "ok")
+        return {"status": label, "checked": len(outcomes), "failed": failed, "skipped": skipped}, (
+            1 if label == "failed" else 2 if failed else 0)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--status", action="store_true")
+    args = parser.parse_args()
+    try:
+        report, code = run(args.config, int(time.time()), status=args.status)
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError, OverflowError):
+        sys.exit("配置、时钟或本地对账状态异常，可能已有对账进程运行")
+    print(json.dumps(report))
+    sys.exit(code)
