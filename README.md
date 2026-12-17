@@ -38,3 +38,19 @@ python apps/desktop/audit.py apps/desktop/example.json --allow demo
 local_client.py 对接受信任的本地标准输入输出进程，使用 MCP 2025-03-26。仅请求明确授权群的消息页，禁用媒体和语音转写。服务与客户端需使用同一时区。响应错位或超时会结束进程，需要上层新建会话。总数校验无法检测总数不变的内容替换，不能作为正式同步游标保证。
 
 batch.check_groups 按输入顺序返回本地统计，全成功、部分成功、全失败分别对应 exit_code 0、2、1。尚未接入计划任务或云端回执。远端查询及任务写入仍关闭。
+
+## 多群快照批量对账（Windows PowerShell）
+
+在仓库根目录运行合成示例，使用新的临时目录，不覆盖已有数据。
+
+```powershell
+$dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+Set-Content -LiteralPath (Join-Path $dir.FullName 'groups.json') -Value '{"g1":"demo"}' -Encoding Ascii
+Copy-Item apps/desktop/example.json (Join-Path $dir.FullName 'g1.json')
+python apps/desktop/snapshot_run.py $dir.FullName
+python apps/desktop/snapshot_run.py $dir.FullName
+```
+
+首次返回 ok，第二次 cached。使用 --force 可强制重新核对。groups.json 是本机维护的授权表，键使用 g1、g2 等非敏感代号，值为精确群 ID。每个代号对应同目录的同名 JSON 快照。请将真实输入放在仓库外的受保护目录，授权表与快照都不能由远端请求改写。
+
+状态文件 audit.sqlite 只保存每个代号最近一次成功的输入与代码联合摘要、候选量和复核量。每次均检查授权与输入，失败不沿用旧统计。全部成功退出 0，部分成功退出 2，全部失败或配置错误退出 1。补齐缺失快照后重新运行即可。缓存命中只代表输入未变，不代表微信有新消息或已完成同步。没有注册计划任务、修改同步游标、写入滴答或上传结果。

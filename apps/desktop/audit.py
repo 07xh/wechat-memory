@@ -50,13 +50,13 @@ def offline(snapshot, allowed):
 
     def fetch(chat, offset, start, end):
         page = next(pages, None)
-        if page is None or page["offset"] != offset:
+        if page is None or type(page["offset"]) is not int or page["offset"] != offset:
             raise ValueError("缺页或页序错误")
         return page["result"]
 
     output = audit(fetch, snapshot["chat"], allowed, snapshot["start"],
                    snapshot["end"], snapshot["tasks"])
-    if next(pages, False) is not False:
+    if any(True for _ in pages):
         raise ValueError("存在多余分页")
     return output
 
