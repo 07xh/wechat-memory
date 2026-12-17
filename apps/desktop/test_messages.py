@@ -36,3 +36,32 @@ class Messages(unittest.TestCase):
     def test_denied(self):
         with self.assertRaises(PermissionError):
             timeline(self,"other",0,20,0)
+
+class BrowseTests(unittest.TestCase):
+    tools = {"wechat_get_messages","wechat_search_messages","wechat_get_context"}
+    allowed = {"test@chatroom"}
+    lock = threading.Lock()
+    timeout = 10
+
+    def _rpc(self, method, params):
+        self.last = params
+        chat = params["arguments"]["chat"]
+        row = dict(local_id=12,timestamp=50,text="合并转发",sender="张老师",
+                   forwarded_messages=[{"sender":"老师","text":"周五交作业"}],chat_id=chat)
+        data = dict(chat_id=chat, matches=[row],messages=[row],anchor_local_id=12)
+        return {"content":[{"type":"text","text":json.dumps({"data":data})}]}
+
+    def test_native_tools(self):
+        from messages import browse
+        args = (self,"test@chatroom",1,99)
+        rows,_ = browse(*args,query="作业")
+        self.assertEqual(self.last["name"],"wechat_search_messages")
+        self.assertIn("周五交作业",rows[0][-1])
+        browse(*args,anchor=(12,50))
+        self.assertEqual(self.last["name"],"wechat_get_context")
+        with self.assertRaises(ValueError):
+            browse(*args,anchor=(12,51))
+        browse(*args,kind="voice",voice=True)
+        self.assertTrue(self.last["arguments"]["transcribe_voice"])
+        with self.assertRaises(PermissionError):
+            browse(self,"other@chatroom",1,99)

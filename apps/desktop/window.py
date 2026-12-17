@@ -12,6 +12,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from background import events_path
 from setup_ui import editor
+from reader_ui import open_reader
 
 BASE = Path(__file__).resolve().parent
 PYTHON = Path(sys.executable).with_name("python.exe") if sys.platform == "win32" else Path(sys.executable)
@@ -47,6 +48,7 @@ class Console:
             return frame
         bar = line()
         ttk.Label(bar, textvariable=self.name).pack(side="left")
+        ttk.Button(bar, text="消息阅读", command=lambda:open_reader(self)).pack(side="right")
         ttk.Button(bar, text="检查连接", command=lambda:self.start("check")).pack(side="right")
         ttk.Button(bar, text="新建配置", command=lambda:editor(self)).pack(side="right")
         ttk.Button(bar, text="选择配置", command=self.choose).pack(side="right")
