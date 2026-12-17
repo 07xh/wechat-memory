@@ -13,6 +13,11 @@ class WindowSmoke(unittest.TestCase):
         root.withdraw()
         try:
             app = Console(root)
+            from setup_ui import editor
+            dialog = editor(app)
+            root.update()
+            self.assertTrue(dialog.winfo_exists())
+            dialog.destroy()
             app.start("demo")
             deadline = time.monotonic() + 30
             while app.busy and time.monotonic() < deadline:

@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from background import events_path
+from setup_ui import editor
 
 BASE = Path(__file__).resolve().parent
 PYTHON = Path(sys.executable).with_name("python.exe") if sys.platform == "win32" else Path(sys.executable)
@@ -46,6 +47,8 @@ class Console:
             return frame
         bar = line()
         ttk.Label(bar, textvariable=self.name).pack(side="left")
+        ttk.Button(bar, text="检查连接", command=lambda:self.start("check")).pack(side="right")
+        ttk.Button(bar, text="新建配置", command=lambda:editor(self)).pack(side="right")
         ttk.Button(bar, text="选择配置", command=self.choose).pack(side="right")
         bar = line()
         for label, cmd in [("运行演示","demo"),("消息预览","preview"),("滴答对账","audit"),
@@ -103,7 +106,8 @@ class Console:
         self.group.set("")
         self.group["values"] = ()
         try:
-            names = list(json.loads(self.config.read_text(encoding="utf-8-sig"))["groups"])
+            data = json.loads(self.config.read_text(encoding="utf-8-sig"))
+            names = list(data["groups"])
             self.group["values"] = names
             self.group.current(0)
             self.write("已加载群代号。请仅使用本人维护的配置，配置可启动本机程序。")
@@ -116,12 +120,25 @@ class Console:
         if cmd != "demo" and cmd != "Remove" and not self.config.is_file():
             self.write("请先选择本机配置文件。")
             return
+        if cmd in ("Install", "audit", "plan"):
+            try:
+                data = json.loads(self.config.read_text(encoding="utf-8-sig"))
+                if not data.get("ticktick") or not data.get("projects"):
+                    self.write("请先配置滴答服务和项目 ID。读取模式可以使用消息预览和搜索。")
+                    return
+            except (OSError, ValueError, AttributeError):
+                self.write("无法读取所选配置。")
+                return
         args = [str(PYTHON), "-u", "-X", "utf8"]
         if cmd in ("Install", "Remove"):
             if not messagebox.askyesno("计划任务", "确认更新本用户的静默对账计划？" if cmd=="Install" else "确认停用本用户的微信记忆对账计划？"):
                 return
             args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File",
                     str(BASE/"schedule.ps1"), "-Action", cmd, "-Config", str(self.config)]
+        elif cmd == "check":
+            if not messagebox.askyesno("检查连接","将启动所选配置中的程序并检查工具列表。仅继续使用本人信任的配置。"):
+                return
+            args += [str(BASE/"setup_ui.py"), str(self.config)]
         elif cmd == "demo":
             args.append(str(BASE/"demo.py"))
         elif cmd == "status":
