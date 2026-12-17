@@ -5,10 +5,11 @@ import json
 def read_pages(fetch, chat, allowed, start, end, max_pages=100):
     if not isinstance(allowed, (set, frozenset)) or not chat or chat not in allowed:
         raise PermissionError("未授权的群")
-    if not 0 <= start <= end:
+    if type(start) is not int or type(end) is not int or not 0 <= start <= end:
         raise ValueError("时间范围无效")
     offset = 0
     seen = {}
+    total = None
     for _ in range(max_pages):
         page = fetch(chat, offset, start, end)
         if page["chat_id"] != chat:
@@ -16,6 +17,13 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
         rows = page["messages"]
         if not isinstance(rows, list) or len(rows) > 300:
             raise ValueError("分页异常")
+        count = page.get("total_matched")
+        if count is not None or total is not None:
+            if (type(count) is not int or count < offset + len(rows)
+                    or (offset and count != total)
+                    or page.get("has_more") is not (offset + len(rows) < count)):
+                raise ValueError("消息总数变化或分页不完整")
+            total = count
         for row in rows:
             ts, ident = row["timestamp"], row["local_id"]
             if type(ts) is not int or type(ident) is not int or not start <= ts <= end:
@@ -25,6 +33,8 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
                 raise ValueError("消息身份冲突，停止预览")
             seen[key] = row
         if page.get("has_more") is False or ("has_more" not in page and not rows and not offset):
+            if total is not None and len(seen) != total:
+                raise ValueError("分页有重叠，无法确认完整性")
             return [seen[k] for k in sorted(seen)]
         if (page.get("has_more") is not True or not rows
                 or type(page.get("next_offset")) is not int

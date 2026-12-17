@@ -1,0 +1,112 @@
+"""Scoped local stdio client for a trusted, already authorized message provider."""
+import json
+import queue
+import re
+import threading
+import time
+from datetime import datetime
+
+from audit import audit, decode
+from preview import read_pages, search
+
+VERSION = "2025-03-26"
+TOOL = "wechat_get_messages"
+
+
+class ProviderError(RuntimeError):
+    pass
+
+
+class LocalClient:
+    """One bounded, serial session. The application supplies the trusted process."""
+
+    def __init__(self, process, allowed, timeout=15):
+        self.proc = process
+        self.allowed = frozenset(allowed) if isinstance(allowed, (set, frozenset)) else frozenset()
+        self.timeout = timeout
+        self.sequence = 0
+        self.lock = threading.Lock()
+        self.closed = False
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait(timeout=5)
+        self.proc.stdin.close()
+        self.proc.stdout.close()
+
+    def __exit__(self, *_):
+        self.close()
+
+    def __enter__(self):
+        try:
+            self.deadline = time.monotonic() + self.timeout
+            hello = self._rpc("initialize", {"protocolVersion": VERSION,
+                "clientInfo": {"name": "wechat-memory", "version": "0.2.0"}, "capabilities": {}})
+            if hello.get("protocolVersion") != VERSION:
+                raise ProviderError("协议不兼容")
+            self._rpc("notifications/initialized", {}, notify=True)
+            tools = self._rpc("tools/list", {})["tools"]
+            if not any(t.get("name") == TOOL for t in tools):
+                raise ProviderError("缺少消息查询工具")
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def _rpc(self, method, params, notify=False):
+        if self.closed:
+            raise ProviderError("会话已关闭")
+        self.sequence += 1
+        msg = {"jsonrpc": "2.0", "method": method, "params": params}
+        if not notify:
+            msg["id"] = self.sequence
+        replies = queue.Queue()
+
+        def exchange():
+            try:
+                self.proc.stdin.write(json.dumps(msg).encode() + b"\n")
+                self.proc.stdin.flush()
+                replies.put(True if notify else self.proc.stdout.readline(4_000_001))
+            except (OSError, ValueError):
+                replies.put(None)
+
+        threading.Thread(target=exchange, daemon=True).start()
+        try:
+            raw = replies.get(timeout=max(0, self.deadline - time.monotonic()))
+            if notify and raw is True:
+                return
+            if not raw or len(raw) > 4_000_000 or not raw.endswith(b"\n"):
+                raise ValueError
+            reply = json.loads(raw)
+            if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
+                    or type(reply.get("id")) is not int or reply["id"] != self.sequence
+                    or "error" in reply or not isinstance(reply.get("result"), dict)):
+                raise ValueError
+            return reply["result"]
+        except (queue.Empty, ValueError, RecursionError):
+            self.close()
+            raise ProviderError("本地服务超时或响应异常，请重新建立会话") from None
+
+    def _page(self, chat, offset, start, end):
+        if chat not in self.allowed or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}@chatroom", chat):
+            raise PermissionError("必须明确授权群 ID")
+        def local(ts):
+            return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+        return self._rpc("tools/call", {"name": TOOL, "arguments": {
+            "chat": chat, "start_time": local(start), "end_time": local(end),
+            "offset": offset, "limit": 300, "include_media": False, "transcribe_voice": False}})
+
+    def lookup(self, chat, start, end, keyword, limit=20):
+        with self.lock:
+            self.deadline = time.monotonic() + self.timeout
+            rows = read_pages(lambda *a: decode(self._page(*a)), chat, self.allowed, start, end)
+            return search(rows, keyword, limit)
+
+    def reconcile(self, chat, start, end, tasks):
+        with self.lock:
+            self.deadline = time.monotonic() + self.timeout
+            return audit(self._page, chat, self.allowed, start, end, tasks)
