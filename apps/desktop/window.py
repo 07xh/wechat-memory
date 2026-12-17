@@ -68,6 +68,9 @@ class Console:
         self.keyword.bind("<Return>", lambda _:self.start("search"))
         ttk.Button(bar, text="查最近 24 小时", command=lambda:self.start("search")).pack(side="left")
         bar = line()
+        for label,cmd in [("查群成员","members"),("群消息统计","stats"),("跨群搜索","search-groups"),("下一页","next")]:
+            ttk.Button(bar,text=label,command=lambda c=cmd:self.start(c)).pack(side="left",padx=2)
+        self.more = None
         ttk.Label(bar, text="运行终端   /   只读").pack(side="left")
         ttk.Button(bar, text="清屏", command=self.clear).pack(side="right")
         self.log = ScrolledText(body, wrap="word", bg="#102433", fg="#dceaf1", padx=14, pady=12,
@@ -107,6 +110,7 @@ class Console:
             self.refresh()
 
     def refresh(self):
+        self.more = None
         self.page = None
         self.name.set(self.config.name)
         self.group.set("")
@@ -123,6 +127,16 @@ class Console:
     def start(self, cmd):
         if self.busy:
             return
+        paging = cmd == "next"
+        if paging:
+            if not self.more or self.more[1:3] != (self.group.get(), self.keyword.get().strip()):
+                self.write("没有下一页，或筛选条件已变化。")
+                return
+            cmd, _, _, offset, end = self.more
+        else:
+            import time
+            offset, end = 0, int(time.time())
+            self.more = None
         if cmd != "demo" and cmd != "Remove" and not self.config.is_file():
             self.write("请先选择本机配置文件。")
             return
@@ -151,6 +165,14 @@ class Console:
             args += [str(BASE/"scheduled.py"), str(self.config), "--status"]
         else:
             args += [str(BASE/"connect.py"), "messages" if cmd == "older" else cmd, str(self.config)]
+            if cmd in ("members","stats","search-groups"):
+                term = self.keyword.get().strip()
+                if not self.group.get() or (cmd=="search-groups" and not term):
+                    self.write("请选择群，跨群搜索需输入关键词。")
+                    return
+                self.params = (cmd, self.group.get(), term, offset, end)
+                args += ["--group="+self.group.get(),"--keyword="+term,"--end",str(end),"--offset",str(offset)]
+                self.more = None
             if cmd in ("messages", "older"):
                 group = self.group.get()
                 if not group or (cmd == "older" and (not self.page or self.page[0] != group)):
@@ -182,6 +204,8 @@ class Console:
                         continue
                     try:
                         data = json.loads(line)
+                        if cmd in ("members","search-groups") and data.get("下一页") is not None:
+                            self.bus.put({"following":data["下一页"]})
                         if cmd in ("messages", "older"):
                             self.bus.put({"page":data["更早偏移"], "end":data["截止时间戳"]})
                             line = "\n".join(
@@ -202,7 +226,9 @@ class Console:
     def poll(self):
         while not self.bus.empty():
             event = self.bus.get()
-            if isinstance(event, dict):
+            if isinstance(event, dict) and "following" in event:
+                self.more = (*self.params[:3], event["following"], self.params[4])
+            elif isinstance(event, dict):
                 self.page = (self.request_group,event["end"],event["page"]) if event["page"] is not None else None
             elif isinstance(event, tuple):
                 code,cmd = event
