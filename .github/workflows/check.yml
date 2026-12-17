@@ -37,3 +37,30 @@ jobs:
           node-version: "24"
       - run: node --test
         working-directory: apps/cloud
+
+  windows-package:
+    needs: [desktop, cloud]
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and try installation in temporary directory
+        shell: pwsh
+        run: |
+          python apps/desktop/package_windows.py bundle
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Install Preview'
+          python -X utf8 bundle/install.py install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -X utf8 "$env:LOCALAPPDATA/WeChatMemory/memory.py" demo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WeChatMemory-Windows
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 30

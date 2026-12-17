@@ -1,0 +1,81 @@
+"""Windows user installation. No network, credential access or task registration."""
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def check(folder):
+    raw = (folder / "manifest.json").read_bytes()
+    manifest = json.loads(raw)
+    if not manifest or set(manifest) != {p.name for p in (folder / "payload").iterdir() if p.name != "__pycache__"}:
+        raise ValueError("文件清单不匹配")
+    for name, digest in manifest.items():
+        path = folder / "payload" / name
+        if (not re.fullmatch(r"[a-z_]+[.](py|ps1|json)", name) or path.is_symlink()
+                or sha256(path.read_bytes()).hexdigest() != digest):
+            raise ValueError("文件校验失败")
+    return sha256(raw).hexdigest()
+
+
+def smoke(folder):
+    subprocess.run([sys.executable, "-B", "-X", "utf8", str(folder / "payload" / "demo.py")],
+                   check=True, timeout=45, stdout=subprocess.DEVNULL)
+
+
+def replace(path, content):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(content)
+    os.replace(tmp.name, path)
+
+
+def change(source, root, rollback=False):
+    versions = root / "versions"
+    versions.mkdir(parents=True, exist_ok=True)
+    state = root / "current.json"
+    history = json.loads(state.read_bytes()) if state.exists() else []
+    if not isinstance(history, list) or any(not re.fullmatch("[a-f0-9]{64}", n) for n in history):
+        raise ValueError("版本记录异常")
+    if rollback:
+        if len(history) < 2:
+            raise ValueError("没有可回退版本")
+        key = history[1]
+    else:
+        key = check(source)
+    target = versions / key
+    if not rollback and not target.exists():
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            stage = Path(tmp) / "release"
+            shutil.copytree(source / "payload", stage / "payload")
+            shutil.copyfile(source / "manifest.json", stage / "manifest.json")
+            if check(stage) != key:
+                raise ValueError("复制校验失败")
+            stage.rename(target)
+    if check(target) != key:
+        raise ValueError("版本目录损坏")
+    smoke(target)
+    replace(root / "memory.py", (target / "payload" / "launcher.py").read_bytes())
+    replace(state, json.dumps(([key] + [n for n in history if n != key])[:2]).encode())
+    return target / "payload"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["install", "rollback"])
+    args = parser.parse_args()
+    if sys.version_info < (3, 12):
+        sys.exit("请安装 Python 3.12 或更高版本")
+    root = Path(os.environ["LOCALAPPDATA"]) / "WeChatMemory"
+    try:
+        current = change(Path(__file__).resolve().parent, root, args.action == "rollback")
+        print("当前版本目录", current)
+        print("启动入口", root / "memory.py")
+        print("未变更计划任务。已有任务仍引用原版本路径。")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        sys.exit("未切换版本：" + str(exc))

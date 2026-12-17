@@ -134,3 +134,15 @@ python apps/desktop/connect.py plan "$HOME/wechat-memory-local.json" --hours 48 
 plan 不指定 --html 时在终端输出 JSON 明细。HTML 含过滤后的通知标题、群代号、时间与匹配原因，保存在本人受保护的本地目录，选用新文件名，不要提交到仓库。离线示例按快照截止时刻判断日期。实时模式查询指定项目未完成及近 365 天已完成任务，任一群读取失败时不生成不完整报告。
 
 相同来源在单次报告内去重。多个来源的同主题消息仍保留，便于核对跨群转发。标题归一化、来源指纹均不作为正式任务身份。取消、改期、多任务匹配等保留人工复核。只读建议不会创建、修改、完成或删除滴答任务，也不会推进同步游标。
+
+## Windows 用户安装包
+
+在 GitHub Actions 的 Offline checks 成功记录中下载 WeChatMemory-Windows，完整解压到本地。需要 Python 3.12 或更高版本，并且命令 python 可用。双击 Install.cmd，工具将核对文件清单并用合成数据试运行，安装到当前用户的 LocalAppData。无需管理员权限。清单用于发现文件损坏，不提供发布者签名。只使用可信构建。
+
+```powershell
+$entry = Join-Path $env:LOCALAPPDATA 'WeChatMemory\memory.py'
+python -X utf8 $entry demo
+python -X utf8 $entry connect preview "$HOME/wechat-memory-local.json"
+```
+
+新版本再次执行 Install.cmd，使用 Rollback.cmd 切回上一个已安装版本。保留旧目录和外部配置。已注册的计划任务仍指向之前的版本目录，切换计划任务需手动使用目标目录下的 schedule.ps1 重新注册。安装包不捆绑 Python、微信读取引擎或滴答服务，不自动注册任务，不部署云端。请先运行 demo，再按上面的授权服务说明配置。
