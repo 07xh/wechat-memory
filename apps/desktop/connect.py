@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from local_client import LocalClient, ProviderError
 from batch import check_groups
 from resources import resources
+from review import build_plan, write_report
 from receipt import receipt
 
 TZ = timezone(timedelta(hours=8))
@@ -58,7 +59,9 @@ class TaskReader(LocalClient):
                 if (not ident or not isinstance(task.get("title"), str)
                         or task.get("projectId") not in projects):
                     raise ProviderError("任务项目或字段不匹配")
-                by_id[ident] = {"id": ident, "title": task["title"]}
+                by_id[(task["projectId"], ident, name)] = {
+                    "id": (task["projectId"], ident), "title": task["title"],
+                    "completed": name == "list_completed_tasks_by_date"}
         return list(by_id.values())
 
 
@@ -75,7 +78,7 @@ def execute(config, args):
     if args.command == "search" and (not args.keyword or args.group not in groups):
         raise ValueError
     tasks = []
-    if args.command == "audit":
+    if args.command in ("audit", "plan"):
         with TaskReader(start(config["ticktick"]), set(), 60) as reader:
             tasks = reader.load(config["projects"], end)
     with LocalClient(start(config["reader"]), set(groups.values()), 90) as client:
@@ -85,13 +88,17 @@ def execute(config, args):
                              args.item, config.get("attachmentRoot"), args.offset), 0
         if args.command == "search":
             return {"results": client.lookup(groups[args.group], begin, end, args.keyword)}, 0
+        if args.command == "plan":
+            batches = {alias: client.reconcile(chat, begin, end, tasks)
+                       for alias, chat in groups.items()}
+            return build_plan(batches, tasks, end), 0
         report = check_groups(client, list(groups.values()), begin, end, tasks)
         return {"mode": args.command, "summary": receipt(report), "groups": report["groups"]}, report["exit_code"]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["search", "preview", "audit", "resources", "file"])
+    parser.add_argument("command", choices=["search", "preview", "audit", "plan", "resources", "file"])
     parser.add_argument("config", type=Path)
     parser.add_argument("--group")
     parser.add_argument("--keyword")
@@ -100,10 +107,18 @@ if __name__ == "__main__":
     parser.add_argument("--item")
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--voice", action="store_true")
+    parser.add_argument("--html", type=Path)
     args = parser.parse_args()
+    if args.html and args.command != "plan":
+        parser.error("--html 仅用于 plan")
     try:
         output, code = execute(json.loads(args.config.read_text(encoding="utf-8-sig")), args)
+        if args.html:
+            write_report(output, args.html)
+            output = output["counts"]
         print(json.dumps(output, ensure_ascii=False))
+    except FileExistsError:
+        sys.exit("报告已存在，请更换文件名")
     except (OSError, ValueError, KeyError, AttributeError, TypeError, ProviderError,
             OverflowError, RecursionError, subprocess.SubprocessError):
         sys.exit("读取失败，请检查本地服务、授权范围、时间窗口和工具兼容性")

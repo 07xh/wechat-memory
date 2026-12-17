@@ -1,5 +1,6 @@
 """Pure local reconciliation. No remote writes or cursor mutation."""
 import json
+import hashlib
 from preview import read_pages
 from rules import classify
 from task_subject import normalize_task_subject
@@ -58,7 +59,11 @@ def audit(fetch, chat, allowed, start, end, tasks):
         matches = index.get(key, set())
         review = (candidate["action"] != "create" or candidate.get("manualReview")
                   or not key or matches or row.get("quoted") or kind in ("file", "link", "merged_forward", "voice"))
-        output.append({k: candidate[k] for k in ("title", "kind", "action", "deadline")} |
+        evidence = json.dumps([chat, row["timestamp"], row["local_id"], text, quote],
+                              ensure_ascii=True, separators=(",", ":"))
+        fingerprint = hashlib.sha256(evidence.encode()).hexdigest()
+        output.append({"source": fingerprint, "sent": row["timestamp"]} |
+                      {k: candidate[k] for k in ("title", "kind", "action", "deadline")} |
                       {"matches": len(matches), "status": "review" if review else "preview"})
     return output
 
