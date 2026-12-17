@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env*
+.dev.vars
+.wrangler/
+*.db*
+*.sqlite*
+node_modules/
+local/
+wrangler.toml

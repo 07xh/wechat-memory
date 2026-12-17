@@ -1,0 +1,51 @@
+"""Offline only. Accept pre-authorized message pages, never open a live account."""
+import json
+import re
+
+
+def read_pages(fetch, chat, allowed, start, end, max_pages=100):
+    if not chat or chat not in allowed:
+        raise PermissionError("未授权的群")
+    if not 0 <= start <= end:
+        raise ValueError("时间范围无效")
+    offset = 0
+    seen = {}
+    for _ in range(max_pages):
+        page = fetch(chat, offset, start, end)
+        if page["chat_id"] != chat:
+            raise PermissionError("群标识不匹配")
+        rows = page["messages"]
+        if not isinstance(rows, list) or len(rows) > 300:
+            raise ValueError("分页异常")
+        for row in rows:
+            ts, ident = row["timestamp"], row["local_id"]
+            if type(ts) is not int or type(ident) is not int or not start <= ts <= end:
+                raise ValueError("消息标识或时间异常")
+            key = ts, ident
+            if key in seen and seen[key] != row:
+                raise ValueError("消息身份冲突，停止预览")
+            seen[key] = row
+        if page.get("has_more") is False or ("has_more" not in page and not rows and not offset):
+            return [seen[k] for k in sorted(seen)]
+        if page.get("has_more") is not True or not rows or page.get("next_offset") != offset + len(rows):
+            raise ValueError("分页不连续")
+        offset += len(rows)
+    raise ValueError("超过预览页数上限")
+
+
+def search(rows, keyword, limit=20):
+    if not keyword.strip() or not 1 <= limit <= 50:
+        raise ValueError("关键词或数量无效")
+    return [r["text"][:160] for r in rows if keyword in r["text"]][:limit]
+
+
+def preview(rows):
+    return [{"time": r["timestamp"], "title": r["text"][:80]} for r in rows
+            if re.search("截止|提交|开会|集合", r["text"])]
+
+
+if __name__ == "__main__":
+    demo = {"chat_id": "demo", "messages": [
+        {"local_id": 1, "timestamp": 10, "text": "周五提交实验报告"}], "has_more": False}
+    rows = read_pages(lambda *_: demo, "demo", {"demo"}, 0, 20)
+    print(json.dumps({"查询": search(rows, "报告"), "候选": preview(rows)}, ensure_ascii=False))
