@@ -58,3 +58,27 @@ python apps/desktop/snapshot_run.py $dir.FullName
 ## 对账汇总
 
 使用上节的临时目录运行 `python apps/desktop/receipt.py $dir.FullName`。仅输出群数、失败数、缓存命中数、候选数、待复核数和操作名，不联网。云端新增 audit_summary，使用设备身份验证，记录独立审计事件，绝不将对账标为已同步。跨语言测试使用临时目录、合成数据及内存 Worker，不访问生产环境。运行云端测试也需要 Python。
+
+## 本地授权服务入口
+
+connect.py 启动本机已经安装、配置并授权的两个标准输入输出 MCP 服务。客户端使用 2025-03-26 版本和逐行 JSON。它不能直接使用 HTTP 地址。服务程序和配置都必须由本机用户控制，配置中的命令会在本机执行。不要使用聊天附件或远程提供的配置。不要把凭据放在参数里。
+
+在仓库外保存本地 JSON。以下路径和标识仅为占位符，各程序使用绝对路径。reader 应提供 wechat_get_messages，ticktick 应提供 filter_tasks 和 list_completed_tasks_by_date。组名只使用本地代号，值必须是明确的授权群 ID。
+
+```json
+{
+  "reader": ["C:/LocalServices/reader.exe"],
+  "groups": {"g1": "demo@chatroom"},
+  "ticktick": ["C:/LocalServices/tasks.exe"],
+  "projects": ["example-project"]
+}
+```
+
+```powershell
+$cfg = Join-Path $HOME 'wechat-memory-local.json'
+python apps/desktop/connect.py search $cfg --group g1 --keyword 报告 --hours 48
+python apps/desktop/connect.py preview $cfg --hours 24
+python apps/desktop/connect.py audit $cfg --hours 24
+```
+
+search 在终端显示本地脱敏片段，preview 只输出候选统计。只有 audit 启动滴答服务，对照指定项目未完成和近 365 天已完成任务。遇到已知分页未读完标记会停止对账。标题匹配只标记复核。默认不请求语音转写，--voice 可向支持的服务请求转写。上游已缓存的转写可能仍随正文返回。文件和链接目前只处理消息描述，不打开原件。查询窗口 1 至 168 小时，每群最多 100 页。终端统计不会自动发送。未实现真实写入、远程访问、自动部署或后台调度。

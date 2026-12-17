@@ -1,0 +1,104 @@
+"""Read-only command line for locally configured, authorized stdio providers."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+
+from local_client import LocalClient, ProviderError
+from batch import check_groups
+from receipt import receipt
+
+TZ = timezone(timedelta(hours=8))
+
+
+def start(cmd):
+    if (not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) for c in cmd)
+            or not Path(cmd[0]).is_absolute() or Path(cmd[0]).suffix.lower() in (".bat", ".cmd")):
+        raise ValueError("请指定绝对可执行路径")
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, shell=False)
+
+
+class TaskReader(LocalClient):
+    required = {"filter_tasks", "list_completed_tasks_by_date"}
+
+    def load(self, projects, now):
+        if not isinstance(projects, list) or not projects or not all(isinstance(p, str) and p.strip() for p in projects):
+            raise ValueError("需要指定项目")
+        end = datetime.fromtimestamp(now, TZ)
+        by_id = {}
+        for name, args in [
+            ("filter_tasks", {"filter": {"projectIds": projects, "status": [0, -1]}}),
+            ("list_completed_tasks_by_date", {"search": {"projectIds": projects,
+                "startDate": (end - timedelta(days=365)).isoformat(timespec="seconds"),
+                "endDate": end.isoformat(timespec="seconds")}})]:
+            self.deadline = time.monotonic() + self.timeout
+            result = self._rpc("tools/call", {"name": name,
+                "arguments": dict(args, client_timezone="Asia/Shanghai")})
+            if result.get("isError"):
+                raise ProviderError("任务读取失败")
+            data = result.get("structuredContent")
+            if data is None:
+                blocks = result["content"]
+                if len(blocks) != 1 or blocks[0]["type"] != "text":
+                    raise ProviderError("任务返回格式不兼容")
+                data = json.loads(blocks[0]["text"])
+            if isinstance(data, dict):
+                if data.get("hasMore") or data.get("has_more") or data.get("nextCursor"):
+                    raise ProviderError("任务列表不完整")
+                data = next((data[k] for k in ("tasks", "result", "items") if isinstance(data.get(k), list)), None)
+            if not isinstance(data, list):
+                raise ProviderError("任务格式不兼容")
+            for task in data:
+                ident = task.get("id") or task.get("taskId")
+                if (not ident or not isinstance(task.get("title"), str)
+                        or task.get("projectId") not in projects):
+                    raise ProviderError("任务项目或字段不匹配")
+                by_id[ident] = {"id": ident, "title": task["title"]}
+        return list(by_id.values())
+
+
+def execute(config, args):
+    groups = config["groups"]
+    if (not isinstance(groups, dict) or not 1 <= len(groups) <= 100
+            or not all(isinstance(v, str) and v.endswith("@chatroom") for v in groups.values())
+            or len(set(groups.values())) != len(groups)):
+        raise ValueError
+    end = int(time.time()) if args.end is None else args.end
+    if not 1 <= args.hours <= 168:
+        raise ValueError
+    begin = end - args.hours * 3600
+    if args.command == "search" and (not args.keyword or args.group not in groups):
+        raise ValueError
+    tasks = []
+    if args.command == "audit":
+        with TaskReader(start(config["ticktick"]), set(), 60) as reader:
+            tasks = reader.load(config["projects"], end)
+    with LocalClient(start(config["reader"]), set(groups.values()), 90) as client:
+        client.voice = args.voice
+        if args.command == "search":
+            return {"results": client.lookup(groups[args.group], begin, end, args.keyword)}, 0
+        report = check_groups(client, list(groups.values()), begin, end, tasks)
+        return {"mode": args.command, "summary": receipt(report), "groups": report["groups"]}, report["exit_code"]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["search", "preview", "audit"])
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--group")
+    parser.add_argument("--keyword")
+    parser.add_argument("--end", type=int)
+    parser.add_argument("--hours", type=int, default=24)
+    parser.add_argument("--voice", action="store_true")
+    args = parser.parse_args()
+    try:
+        output, code = execute(json.loads(args.config.read_text(encoding="utf-8-sig")), args)
+        print(json.dumps(output, ensure_ascii=False))
+    except (OSError, ValueError, KeyError, AttributeError, TypeError, ProviderError,
+            OverflowError, RecursionError, subprocess.SubprocessError):
+        sys.exit("读取失败，请检查本地服务、授权范围、时间窗口和工具兼容性")
+    sys.exit(code)

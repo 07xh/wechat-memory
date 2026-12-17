@@ -33,13 +33,31 @@ def audit(fetch, chat, allowed, start, end, tasks):
         text = row["text"]
         if not isinstance(text, str) or len(text) > 20000:
             raise ValueError("消息格式或长度异常")
+        quote = (row.get("quoted") or {}).get("text", "")
+        kind = row.get("type")
+        details = row.get("description", "") if kind in ("link", "merged_forward") else ""
+        if kind == "voice" and row.get("voice_text"):
+            text = row["voice_text"]
+        if details and details not in text:
+            text += " " + details
+        if len(text) > 20000 or len(quote) > 20000:
+            raise ValueError("消息上下文超限")
         candidate = classify(text, row["timestamp"])
+        if quote and (candidate or any(w in text for w in
+                ("改到", "改为", "改成", "取消", "延期", "推迟", "提前", "更正", "补交", "催交", "截止"))):
+            combined = classify(text + " 引用：" + quote, row["timestamp"])
+            if combined:
+                candidate = combined
+        if not candidate and kind in ("file", "link", "merged_forward") and text.strip():
+            from rules import redact_message
+            candidate = dict(kind="resource", action="review", title=redact_message(text, 120),
+                             deadline={"precision": "unknown"}, manualReview=True)
         if not candidate:
             continue
         key = normalize_task_subject(candidate["title"])
         matches = index.get(key, set())
         review = (candidate["action"] != "create" or candidate.get("manualReview")
-                  or not key or matches or row.get("quoted"))
+                  or not key or matches or row.get("quoted") or kind in ("file", "link", "merged_forward", "voice"))
         output.append({k: candidate[k] for k in ("title", "kind", "action", "deadline")} |
                       {"matches": len(matches), "status": "review" if review else "preview"})
     return output

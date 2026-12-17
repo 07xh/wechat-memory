@@ -20,6 +20,9 @@ class ProviderError(RuntimeError):
 class LocalClient:
     """One bounded, serial session. The application supplies the trusted process."""
 
+    required = {TOOL}
+    voice = False
+
     def __init__(self, process, allowed, timeout=15):
         self.proc = process
         self.allowed = frozenset(allowed) if isinstance(allowed, (set, frozenset)) else frozenset()
@@ -50,7 +53,7 @@ class LocalClient:
                 raise ProviderError("协议不兼容")
             self._rpc("notifications/initialized", {}, notify=True)
             tools = self._rpc("tools/list", {})["tools"]
-            if not any(t.get("name") == TOOL for t in tools):
+            if not self.required.issubset({t.get("name") for t in tools}):
                 raise ProviderError("缺少消息查询工具")
             return self
         except BaseException:
@@ -98,7 +101,7 @@ class LocalClient:
             return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
         return self._rpc("tools/call", {"name": TOOL, "arguments": {
             "chat": chat, "start_time": local(start), "end_time": local(end),
-            "offset": offset, "limit": 300, "include_media": False, "transcribe_voice": False}})
+            "offset": offset, "limit": 300, "include_media": False, "transcribe_voice": self.voice}})
 
     def lookup(self, chat, start, end, keyword, limit=20):
         with self.lock:
