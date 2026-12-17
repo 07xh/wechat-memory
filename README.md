@@ -81,4 +81,16 @@ python apps/desktop/connect.py preview $cfg --hours 24
 python apps/desktop/connect.py audit $cfg --hours 24
 ```
 
-search 在终端显示本地脱敏片段，preview 只输出候选统计。只有 audit 启动滴答服务，对照指定项目未完成和近 365 天已完成任务。遇到已知分页未读完标记会停止对账。标题匹配只标记复核。默认不请求语音转写，--voice 可向支持的服务请求转写。上游已缓存的转写可能仍随正文返回。文件和链接目前只处理消息描述，不打开原件。查询窗口 1 至 168 小时，每群最多 100 页。终端统计不会自动发送。未实现真实写入、远程访问、自动部署或后台调度。
+search 在终端显示本地脱敏片段，preview 只输出候选统计。只有 audit 启动滴答服务，对照指定项目未完成和近 365 天已完成任务。遇到已知分页未读完标记会停止对账。标题匹配只标记复核。默认不请求语音转写，--voice 可向支持的服务请求转写。上游已缓存的转写可能仍随正文返回。常规对账只处理资源描述，单独的 file 命令可请求文件预览。查询窗口 1 至 168 小时，每群最多 100 页。终端统计不会自动发送。未实现真实写入、远程访问、自动部署或后台调度。
+
+## 按群查看资源
+
+在本地配置中将 attachmentRoot 设为本人授权的专用收件目录的绝对路径。文件预览要求上游提供 wechat_read_file。资源清单每页 100 条，--offset 为清单偏移量。固定 --end 可减少翻页时窗口漂移。
+
+```powershell
+$end = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+python apps/desktop/connect.py resources $cfg --group g1 --hours 48 --end $end
+python apps/desktop/connect.py file $cfg --group g1 --hours 48 --end $end --item 1800000000-12
+```
+
+将示例 item 替换为清单返回值。file 的 --offset 是字符偏移，按 next_offset 续读，每次最多 3000 字符，最多预览 30000 字符。只接受窗口内唯一同名、已存在、位于授权目录的文件，大小上限 20 MiB。上游根据名称和时间定位文件，仍可能存在窗口外同名文件误配，目录应仅包含允许查看的内容。支持上游已安装解析依赖的 PDF、DOCX、PPTX、XLSX、TXT、CSV、MD 及部分图片文件的尺寸。普通图片消息仅列出记录，不做 OCR。输出仅用于本地核对，文本过滤不能保证清除所有个人信息。

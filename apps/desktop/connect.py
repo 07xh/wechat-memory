@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from local_client import LocalClient, ProviderError
 from batch import check_groups
+from resources import resources
 from receipt import receipt
 
 TZ = timezone(timedelta(hours=8))
@@ -79,6 +80,9 @@ def execute(config, args):
             tasks = reader.load(config["projects"], end)
     with LocalClient(start(config["reader"]), set(groups.values()), 90) as client:
         client.voice = args.voice
+        if args.command in ("resources", "file"):
+            return resources(client, groups[args.group], begin, end, args.command,
+                             args.item, config.get("attachmentRoot"), args.offset), 0
         if args.command == "search":
             return {"results": client.lookup(groups[args.group], begin, end, args.keyword)}, 0
         report = check_groups(client, list(groups.values()), begin, end, tasks)
@@ -87,12 +91,14 @@ def execute(config, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["search", "preview", "audit"])
+    parser.add_argument("command", choices=["search", "preview", "audit", "resources", "file"])
     parser.add_argument("config", type=Path)
     parser.add_argument("--group")
     parser.add_argument("--keyword")
     parser.add_argument("--end", type=int)
     parser.add_argument("--hours", type=int, default=24)
+    parser.add_argument("--item")
+    parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--voice", action="store_true")
     args = parser.parse_args()
     try:
