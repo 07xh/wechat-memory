@@ -7,7 +7,7 @@ import sys
 
 FILES = """group_queries.py reader_ui.py messages.py setup_ui.py window.py background.py launcher.py audit.py batch.py connect.py dashboard.py demo.py demo_provider.py example.json
 local_client.py preview.py receipt.py resources.py review.py rules.py schedule.ps1
-scheduled.py snapshot_run.py task_subject.py service_manager.py dida_client.py dedup_store.py multimedia.py remote_worker.py""".split()
+scheduled.py snapshot_run.py task_subject.py upstream.lock service_manager.py dida_client.py dedup_store.py multimedia.py remote_worker.py""".split()
 
 
 def build(out):
@@ -17,7 +17,7 @@ def build(out):
     payload.mkdir()
     digest = {}
     for name in FILES:
-        raw = (src / name).read_bytes()
+        raw = ((src.parents[1] if name == "upstream.lock" else src) / name).read_bytes()
         (payload / name).write_bytes(raw)
         digest[name] = hashlib.sha256(raw).hexdigest()
     (out / "manifest.json").write_text(json.dumps(digest, sort_keys=True), encoding="utf8")

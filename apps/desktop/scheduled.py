@@ -72,8 +72,13 @@ def run(path, now, runner=execute, status=False):
             subset = {names[i]: groups[names[i]] for i in indexes}
             args = SimpleNamespace(command=cmd_name, end=end, hours=hours, voice=False, write=allow_write)
             try:
-                report, _ = runner(dict(config, groups=subset), args)
+                report, exit_code = runner(dict(config, groups=subset), args)
                 results = report["groups"]
+                if allow_write and report.get("sync", {}).get("mode") != "write":
+                    raise ValueError("未执行写入")
+                if (exit_code or report.get("sync", {}).get("failed")) and all(
+                        r.get("status") == "ok" for r in results):
+                    raise ValueError("未定位失败群，保留全部进度")
                 if len(results) != len(indexes):
                     raise ValueError
             except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OverflowError):

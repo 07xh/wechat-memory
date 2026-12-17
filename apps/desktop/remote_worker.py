@@ -22,7 +22,7 @@ from local_client import LocalClient, ProviderError
 from messages import browse, timeline
 from resources import resources
 
-MAX_RESULT_BYTES = 12 * 1024
+MAX_RESULT_BYTES = 7 * 1024
 
 
 def _http_json(url: str, token: str, payload: dict | None = None, timeout: int = 20) -> dict:
@@ -47,9 +47,13 @@ def _trim_result(result: dict) -> dict:
     if len(raw) <= MAX_RESULT_BYTES:
         return result
     if "items" in result and isinstance(result["items"], list):
-        trimmed = dict(result, items=result["items"][:5], truncated=True)
-        return trimmed
-    return {"truncated": True, "summary": str(result)[:1024]}
+        items = list(result["items"])
+        while items:
+            items.pop()
+            trimmed = dict(result, items=items, truncated=True)
+            if len(json.dumps(trimmed, ensure_ascii=False).encode()) <= MAX_RESULT_BYTES:
+                return trimmed
+    return {"truncated": True}
 
 
 def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -> dict:
@@ -99,7 +103,7 @@ def poll_once(base_url: str, device_token: str, config: dict, *, now: int | None
             {"ok": True, "result": result},
             timeout=timeout,
         )
-        return {"claimed": True, "query_id": qid, "status": comp.get("status", "completed")}
+        return {"claimed": True, "query_id": qid, "status": "completed" if comp.get("ok") is True and comp.get("status") == "completed" else "rejected"}
     except PermissionError:
         _http_json(
             f"{base}/v1/devices/me/queries/{qid}/complete",

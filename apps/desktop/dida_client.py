@@ -251,7 +251,7 @@ class DidaHttpClient:
                 ident = t.get("id") or t.get("taskId")
                 pid = t.get("projectId")
                 if not ident or not isinstance(t.get("title"), str) or pid not in project_ids:
-                    continue
+                    raise DidaError("任务字段缺失或项目不匹配，停止写入")
                 content = str(t.get("content") or "")
                 markers = set(MARKER_RE.findall(content))
                 by_key[(pid, ident)] = {
@@ -361,6 +361,8 @@ def sync_candidates(
     now: int | None = None,
 ) -> dict:
     """Reconcile and optionally write tasks to Dida365 with read-back verification & compensation."""
+    if not dry_run and client is None:
+        raise DidaError("缺少可写客户端")
     ts = int(time.time()) if now is None else int(now)
     summary = {
         "mode": "dry_run" if dry_run else "write",
@@ -382,7 +384,8 @@ def sync_candidates(
 
         if decision == "skip_completed":
             summary["skipped_completed"] += 1
-            dedup.record_synced(source_key, task_key, chat_id, status="completed", now=ts)
+            if not dry_run:
+                dedup.record_synced(source_key, task_key, chat_id, status="completed", now=ts)
             summary["items"].append({"decision": decision, "source_key": source_key, "reason": plan["reason"]})
             continue
         if decision == "skip_duplicate":
@@ -391,7 +394,8 @@ def sync_candidates(
             continue
         if decision == "manual_review":
             summary["manual_review"] += 1
-            dedup.log_op("review", "queued", chat_id=chat_id, source_key=source_key, detail=plan["reason"], now=ts)
+            if not dry_run:
+                dedup.log_op("review", "queued", chat_id=chat_id, source_key=source_key, detail=plan["reason"], now=ts)
             summary["items"].append({"decision": decision, "source_key": source_key, "reason": plan["reason"]})
             continue
 
@@ -417,11 +421,16 @@ def sync_candidates(
             elif decision == "update_due" and due_iso:
                 target = plan["task"]
                 client.update_task_due(target["projectId"], target["id"], due_iso)
+                checked = client.load_tasks([target["projectId"]], now=ts)
+                if not any(t["id"] == target["id"] and not t.get("completed")
+                           and t.get("dueDate") and datetime.fromisoformat(t["dueDate"]) == datetime.fromisoformat(due_iso)
+                           for t in checked):
+                    raise DidaError("改期未通过回读确认")
                 dedup.record_synced(source_key, task_key, chat_id, status="updated", dida_task_id=target["id"], dida_project_id=target["projectId"], due_date=due_iso, now=ts)
                 dedup.log_op("update_due", "ok", chat_id=chat_id, source_key=source_key, dida_task_id=target["id"], detail=due_iso, now=ts)
                 summary["updated"] += 1
                 summary["items"].append({"decision": "updated", "source_key": source_key, "task_id": target["id"]})
-        except DidaError as exc:
+        except (DidaError, ValueError) as exc:
             summary["failed"] += 1
             dedup.enqueue_retry(source_key, chat_id, decision, {"title": cand.get("title"), "due": due_iso, "project_id": project_id}, str(exc), now=ts)
             dedup.log_op(decision, "failed", chat_id=chat_id, source_key=source_key, detail=str(exc), now=ts)

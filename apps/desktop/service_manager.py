@@ -13,7 +13,9 @@ import time
 from local_client import LocalClient, ProviderError
 
 UPSTREAM_REPO = "Sereneoned/wechat-readonly-mcp"
-LOCK_FILE = Path(__file__).resolve().parents[2] / "upstream.lock"
+LOCK_FILE = Path(__file__).resolve().with_name("upstream.lock")
+if not LOCK_FILE.exists():
+    LOCK_FILE = Path(__file__).resolve().parents[2] / "upstream.lock"
 DEFAULT_HOME = Path.home() / ".wechat-memory"
 
 

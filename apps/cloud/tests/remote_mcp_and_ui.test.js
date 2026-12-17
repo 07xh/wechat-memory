@@ -63,7 +63,7 @@ class QueryFakeDB {
             if (sql.includes("UPDATE remote_queries SET status = ?, result_json = ?")) {
               const [status, result_json, error_code, completed_at, id, device_id] = values;
               const q = db.queries.get(id);
-              if (q && q.device_id === device_id && q.status === "claimed") {
+              if (q && q.device_id === device_id && q.status === "claimed" && q.expires_at > values[6]) {
                 q.status = status;
                 q.result_json = result_json;
                 q.error_code = error_code;
@@ -296,4 +296,17 @@ test("E2E: remote MCP -> Cloud Worker -> Python remote_worker.py -> demo_provide
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("only one claimant wins and late completions are rejected", async () => {
+  const {claimPendingQuery, completeQuery} = await import("../src/remote_mcp.js");
+  const db = new QueryFakeDB();
+  const row = {id:"race",device_id:"dev",status:"pending",expires_at:"2099-01-01T00:00:00.000Z",params_json:"{}"};
+  db.queries.set(row.id,row);
+  const claims = await Promise.all([claimPendingQuery(db,"dev"),claimPendingQuery(db,"dev")]);
+  assert.equal(claims.filter(x=>x.query).length,1);
+  row.expires_at = "2000-01-01T00:00:00.000Z";
+  const result = await completeQuery(db,"dev",row.id,{ok:true,result:{count:1}},async()=>{});
+  assert.deepEqual(result,{ok:false,status:"rejected"});
+  assert.equal(row.result_json,undefined);
 });

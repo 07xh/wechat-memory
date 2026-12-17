@@ -137,7 +137,7 @@ class Phase2And3Tests(unittest.TestCase):
 
         def fake_runner(cfg, args):
             seen_cmds.append((args.command, getattr(args, "write", False)))
-            return {"groups": [{"status": "ok", "candidates": 1, "review": 0}]}, 0
+            return {"sync":{"mode":"write" if args.write else "dry_run"}, "groups": [{"status": "ok", "candidates": 1, "review": 0}]}, 0
 
         now = 1797480000  # inside 07:00-23:00 CST window
         with tempfile.TemporaryDirectory() as tmp:

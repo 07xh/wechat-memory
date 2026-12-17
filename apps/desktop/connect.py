@@ -118,11 +118,15 @@ def execute(config, args):
             dedup_path = Path(config.get("dedupDb") or (Path.home() / ".wechat-memory" / "dedup.sqlite"))
             dedup = DedupStore(dedup_path)
             write_live = bool(getattr(args, "write", False) and config.get("confirmProductionWrite") is True)
+            if write_live and dida_http is None:
+                raise ValueError("当前连接只支持对账")
             all_candidates = []
+            owners = []
             group_reports = []
             for alias, chat in groups.items():
                 try:
                     cands = client.reconcile(chat, begin, end, tasks)
+                    owners.extend([len(group_reports)] * len(cands))
                     all_candidates.extend(cands)
                     group_reports.append({
                         "status": "ok",
@@ -140,6 +144,11 @@ def execute(config, args):
                 dry_run=not write_live,
                 now=end,
             )
+            if len(owners) != len(sync_result["items"]):
+                raise ValueError("同步结果不完整")
+            for idx, item in zip(owners, sync_result["items"]):
+                if item["decision"] == "failed":
+                    group_reports[idx]["status"] = "write_error"
             failed_groups = sum(1 for g in group_reports if g["status"] != "ok")
             code = 1 if failed_groups == len(group_reports) else 2 if (failed_groups or sync_result["failed"]) else 0
             return {"mode": "sync", "sync": sync_result, "groups": group_reports}, code

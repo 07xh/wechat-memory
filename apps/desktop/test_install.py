@@ -41,14 +41,19 @@ class Packaging(unittest.TestCase):
                 "multimedia.py", "remote_worker.py", "window.py",
             ):
                 self.assertTrue((payload / required).is_file(), f"Missing {required} in package")
+            self.assertTrue((payload / "upstream.lock").is_file())
             # Run an isolated Python process with ONLY payload/ on sys.path (no apps/desktop!)
             script = (
                 "import sys; sys.path.insert(0, sys.argv[1]); "
                 "import service_manager, dida_client, dedup_store, multimedia, remote_worker, connect, scheduled, setup_ui, window; "
+                "assert service_manager.expected_upstream_revision(); "
                 "import tkinter as tk; "
                 "root = tk.Tk(); root.withdraw(); app = window.Console(root); root.update(); root.destroy(); "
                 "print('PACKAGED_GUI_OK')"
             )
+            import os
+            if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+                script = script.split("root = tk.Tk()")[0] + "print('PACKAGED_GUI_OK')"
             proc = subprocess.run(
                 [sys.executable, "-I", "-c", script, str(payload)],
                 capture_output=True,

@@ -150,7 +150,7 @@ export async function handleMcpRpc(db, body, auditFn) {
       ).bind(qid).first();
       if (!row) throw new Error("Query not found");
       let status = row.status;
-      if ((status === "pending" || status === "claimed") && row.expires_at < nowIso) {
+      if (row.expires_at <= nowIso) {
         status = "expired";
       }
       data = {
@@ -158,7 +158,7 @@ export async function handleMcpRpc(db, body, auditFn) {
         status,
         tool: row.tool_name,
         error_code: row.error_code || null,
-        result: row.result_json ? JSON.parse(row.result_json) : null,
+        result: status === "completed" && row.result_json ? JSON.parse(row.result_json) : null,
         completed_at: row.completed_at || null,
       };
     } else if (name === "memory_cancel_query") {
@@ -190,9 +190,10 @@ export async function claimPendingQuery(db, deviceId) {
     "SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 1"
   ).bind(deviceId, nowIso).first();
   if (!row) return { query: null };
-  await db.prepare(
+  const claim = await db.prepare(
     "UPDATE remote_queries SET status = 'claimed', claimed_at = ? WHERE id = ? AND status = 'pending'"
   ).bind(nowIso, row.id).run();
+  if (claim?.meta?.changes !== 1) return { query: null };
   return {
     query: {
       id: row.id,
@@ -212,9 +213,9 @@ export async function completeQuery(db, deviceId, queryId, body, auditFn) {
   }
   const errCode = typeof body.errorCode === "string" ? body.errorCode.slice(0, 64) : null;
   const res = await db.prepare(
-    "UPDATE remote_queries SET status = ?, result_json = ?, error_code = ?, completed_at = ? WHERE id = ? AND device_id = ? AND status = 'claimed'"
-  ).bind(status, serialized, errCode, nowIso, queryId, deviceId).run();
+    "UPDATE remote_queries SET status = ?, result_json = ?, error_code = ?, completed_at = ? WHERE id = ? AND device_id = ? AND status = 'claimed' AND expires_at > ?"
+  ).bind(status, serialized, errCode, nowIso, queryId, deviceId, nowIso).run();
   const updated = (res?.meta?.changes ?? 0) === 1;
   await auditFn(db, "device", deviceId, "remote_query.completed", "query", queryId, { status, updated });
-  return { ok: updated, status };
+  return { ok: updated, status: updated ? status : "rejected" };
 }

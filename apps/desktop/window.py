@@ -166,7 +166,12 @@ class Console:
         if cmd in ("Install", "audit", "plan"):
             try:
                 data = json.loads(self.config.read_text(encoding="utf-8-sig"))
-                if not data.get("ticktick") or not data.get("projects"):
+                configured = data.get("ticktick") or data.get("didaTokenFile") or data.get("useExistingDidaDpapi") is True
+                preview_only = cmd == "Install" and data.get("syncMode", "audit") == "audit" and not configured
+                if cmd == "Install" and data.get("syncMode") == "sync_live":
+                    self.write("静默对账按钮不启用生产写入，请使用只读配置。")
+                    return
+                if not preview_only and (not configured or not data.get("projects")):
                     self.write("请先配置滴答服务和项目 ID。读取模式可以使用消息预览和搜索。")
                     return
             except (OSError, ValueError, AttributeError):

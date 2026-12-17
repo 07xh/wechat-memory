@@ -18,7 +18,7 @@ def check(folder):
         raise ValueError("文件清单不匹配")
     for name, digest in manifest.items():
         path = folder / "payload" / name
-        if (not re.fullmatch(r"[a-z_]+[.](py|ps1|json)", name) or path.is_symlink()
+        if ((name != "upstream.lock" and not re.fullmatch(r"[a-z_]+[.](py|ps1|json)", name)) or path.is_symlink()
                 or sha256(path.read_bytes()).hexdigest() != digest):
             raise ValueError("文件校验失败")
     return sha256(raw).hexdigest()
