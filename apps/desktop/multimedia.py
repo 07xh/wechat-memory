@@ -1,0 +1,117 @@
+"""Multimedia helpers reusing upstream wechat-readonly-mcp (images, ZIP, voice, optional offline OCR)."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import re
+import time
+import zipfile
+
+from audit import decode
+from local_client import ProviderError
+from rules import redact_message
+
+
+def decrypt_image(client, chat: str, *, md5: str = "", dat_path: str = "") -> dict:
+    """Delegate V2/WXGF image decryption to upstream wechat_get_image (strictly read-only)."""
+    if chat not in client.allowed or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}@chatroom", chat):
+        raise PermissionError("必须明确授权群 ID")
+    if "wechat_get_image" not in client.tools:
+        raise ProviderError("上游服务未提供图片解密工具 wechat_get_image")
+    args: dict = {"chat": chat}
+    if md5:
+        args["md5"] = md5
+    if dat_path:
+        args["dat_path"] = dat_path
+    with client.lock:
+        client.deadline = time.monotonic() + client.timeout
+        data = decode(client._rpc("tools/call", {"name": "wechat_get_image", "arguments": args}))
+    return {
+        "ok": bool(data.get("ok", True)),
+        "path": data.get("output_path") or data.get("path"),
+        "width": data.get("width"),
+        "height": data.get("height"),
+        "resolution_tier": data.get("resolution_tier"),
+    }
+
+
+def transcribe_voice(client, chat: str, local_id: int) -> dict:
+    """Delegate on-demand offline voice transcription to upstream wechat_get_voice."""
+    if chat not in client.allowed or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}@chatroom", chat):
+        raise PermissionError("必须明确授权群 ID")
+    if "wechat_get_voice" not in client.tools:
+        raise ProviderError("上游服务未提供离线语音转写工具 wechat_get_voice")
+    with client.lock:
+        client.deadline = time.monotonic() + client.timeout
+        data = decode(client._rpc("tools/call", {
+            "name": "wechat_get_voice",
+            "arguments": {"chat": chat, "local_id": int(local_id)},
+        }))
+    text = str(data.get("text") or data.get("transcript") or "")
+    return {
+        "ok": bool(data.get("ok", True)),
+        "cached": bool(data.get("cached", False)),
+        "duration_ms": data.get("duration_ms"),
+        "text": redact_message(text, 2000),
+    }
+
+
+def safe_zip_preview(zip_path: Path, max_entries: int = 100) -> dict:
+    """Safely list ZIP entries without extracting anything to disk (blocks zip-slip/zip-bomb)."""
+    path = Path(zip_path).resolve(strict=True)
+    if not path.is_file() or path.suffix.lower() != ".zip" or path.stat().st_size > 50 * 1024 * 1024:
+        raise PermissionError("不支持或超过大小限制的 ZIP 文件")
+    entries = []
+    with zipfile.ZipFile(path, "r") as zf:
+        for info in zf.infolist()[:max_entries]:
+            name = info.filename
+            # Fix common Windows Chinese CP437 filename mojibake when UTF-8 flag is absent
+            if not (info.flag_bits & 0x800):
+                try:
+                    name = name.encode("cp437").decode("gbk")
+                except (UnicodeEncodeError, UnicodeDecodeError):
+                    pass
+            if ".." in Path(name).parts or name.startswith(("/", "\\")):
+                continue
+            entries.append({
+                "name": redact_message(name, 160),
+                "size": info.file_size,
+                "compressed": info.compress_size,
+                "is_dir": info.is_dir(),
+            })
+        total = len(zf.infolist())
+    return {"total_entries": total, "truncated": total > max_entries, "entries": entries}
+
+
+def offline_ocr_available() -> str | None:
+    """Return available local offline OCR engine name, or None if not installed."""
+    for mod, label in (("rapidocr_onnxruntime", "rapidocr"), ("pytesseract", "tesseract")):
+        if importlib.util.find_spec(mod) is not None:
+            return label
+    return None
+
+
+def offline_ocr_image(image_path: Path) -> dict:
+    """Run strictly local offline OCR on an authorized image path when an engine is installed."""
+    path = Path(image_path).resolve(strict=True)
+    if not path.is_file() or path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+        raise ValueError("不支持的图片格式")
+    engine = offline_ocr_available()
+    if engine == "rapidocr":
+        from rapidocr_onnxruntime import RapidOCR
+        ocr = RapidOCR()
+        result, _ = ocr(str(path))
+        lines = [item[1] for item in (result or []) if len(item) >= 2 and isinstance(item[1], str)]
+        return {"ok": True, "engine": "rapidocr", "text": redact_message("\n".join(lines), 4000)}
+    if engine == "tesseract":
+        import pytesseract
+        from PIL import Image
+        text = pytesseract.image_to_string(Image.open(path), lang="chi_sim+eng")
+        return {"ok": True, "engine": "tesseract", "text": redact_message(text, 4000)}
+    return {
+        "ok": False,
+        "engine": None,
+        "text": "",
+        "hint": "本机未安装离线 OCR 引擎（可选安装 rapidocr-onnxruntime 以启用离线识图）",
+    }

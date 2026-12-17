@@ -180,3 +180,12 @@ python apps/desktop/connect.py members $cfg --group g1 --keyword 老师
 python apps/desktop/connect.py stats $cfg --group g1 --hours 48
 python apps/desktop/connect.py search-groups $cfg --keyword 截止 --hours 72
 ```
+
+## V3 真实环境接管与新增能力
+
+- **上游服务自动发现与单实例保护**（`apps/desktop/service_manager.py`）：新建配置时点击「自动检测」即可自动填入本机 `Sereneoned/wechat-readonly-mcp` 路径与独立 Python 3.12 运行时；工作台启动自动加单实例锁。
+- **持久化去重与滴答直连 HTTP MCP**（`apps/desktop/dedup_store.py`, `apps/desktop/dida_client.py`）：补齐查寝、年级大会/班会、短消息改期、补充说明、合并转发子消息与纯文件识别；支持 `https://mcp.dida365.com` 直连 HTTP MCP 与 stdio MCP 双模式，默认只读预览（`dry_run=True`），取消通知强制人工审核。
+- **多媒体与扩展查询**（`apps/desktop/multimedia.py`, `apps/desktop/messages.py`, `apps/desktop/resources.py`）：支持发送人过滤、ZIP 安全目录预览、上游图片解密与离线语音转写入口、可选离线 OCR 钩子。
+- **云端远程 MCP 与内置管理控制台**（`apps/cloud/src/remote_mcp.js`, `apps/cloud/src/web_ui.js`）：新增 `/mcp`（JSON-RPC 2.0，与同步游标和正式任务完全隔离）及 `/ui`（响应式深色模式管理控制台）。
+- 完整路线图、变更记录、架构说明与六级验收矩阵见 [ROADMAP.md](ROADMAP.md)、[CHANGELOG.md](CHANGELOG.md)、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
+

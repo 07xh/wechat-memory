@@ -99,6 +99,19 @@ def editor(app):
             widget = tk.Text(win,height=3 if key=="groups" else 2,width=48,wrap="none")
         widget.grid(row=i,column=1,sticky="ew",pady=5)
         entries[key] = widget
+    def autodetect():
+        from service_manager import build_upstream_command, migrate_existing_keys_if_needed
+        try:
+            migrate_existing_keys_if_needed()
+            cmd = build_upstream_command()
+            entries["reader"].delete(0, "end")
+            entries["reader"].insert(0, cmd[0])
+            entries["reader_args"].delete("1.0", "end")
+            entries["reader_args"].insert("1.0", "\n".join(cmd[1:]))
+            messagebox.showinfo("自动检测成功", "已填入本机 wechat-readonly-mcp 服务路径与参数，现在可直接点击「选择群聊」。", parent=win)
+        except FileNotFoundError as exc:
+            messagebox.showerror("未检测到上游服务", str(exc), parent=win)
+    ttk.Button(win,text="自动检测",command=autodetect).grid(row=2,column=2,padx=8)
     ttk.Button(win,text="选择群聊",command=lambda:choose_groups(win,entries)).grid(row=3,column=2)
     def save():
         try:

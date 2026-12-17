@@ -1,4 +1,6 @@
 import { auditSummary, ControlError, listControls, saveControl, pollControl, reportControl } from "./control.js";
+import { claimPendingQuery, completeQuery, handleMcpRpc } from "./remote_mcp.js";
+import { renderManagementHtml } from "./web_ui.js";
 
 const encoder = new TextEncoder();
 const MAX_JSON_BYTES = 8 * 1024;
@@ -397,6 +399,43 @@ export async function handleRequest(request, env) {
     const path = new URL(request.url).pathname;
     const method = request.method;
 
+    if (method === "GET" && (path === "/" || path === "/ui")) {
+      return new Response(renderManagementHtml(), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
+    }
+    if (method === "POST" && path === "/mcp") {
+      await requireAdmin(request, env);
+      const db = dbFor(env);
+      const body = await readJson(request);
+      const res = await handleMcpRpc(db, body, audit);
+      if (res.status === 204) {
+        return new Response(null, { status: 204, headers: responseHeaders(request, env, requestId) });
+      }
+      return new Response(JSON.stringify(res.payload), {
+        status: res.status,
+        headers: responseHeaders(request, env, requestId),
+      });
+    }
+    if (method === "POST" && path === "/v1/devices/me/queries/claim") {
+      const db = dbFor(env);
+      const device = await requireDevice(request, env);
+      return json(request, env, requestId, { ok: true, ...(await claimPendingQuery(db, device.id)) });
+    }
+    const completeQueryMatch = /^\/v1\/devices\/me\/queries\/(q_[0-9a-f]{32})\/complete$/i.exec(path);
+    if (method === "POST" && completeQueryMatch) {
+      const db = dbFor(env);
+      const device = await requireDevice(request, env);
+      const body = await readJson(request);
+      const res = await completeQuery(db, device.id, completeQueryMatch[1], body, audit);
+      return json(request, env, requestId, res);
+    }
     if (method === "GET" && path === "/healthz") {
       return json(request, env, requestId, { ok: true, service: "wechat-cloud", version: VERSION });
     }

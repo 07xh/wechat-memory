@@ -1,0 +1,220 @@
+/**
+ * Remote MCP (JSON-RPC 2.0, 2025-03-26) & isolated read-only query relay.
+ * Compatible with ChatGPT, Gemini, Claude, Antigravity and standard MCP clients.
+ * Remote queries NEVER advance sync cursors, mutate Dida365 tasks, or widen local group authorization.
+ */
+
+const PROTOCOL = "2025-03-26";
+const ALLOWED_REMOTE_TOOLS = new Set(["search_messages", "list_resources", "group_stats", "recent_messages"]);
+const MAX_QUERY_TTL_SECONDS = 120;
+const MAX_RESULT_BYTES = 16 * 1024;
+
+export function mcpToolDefinitions() {
+  const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
+  return [
+    {
+      name: "memory_list_devices",
+      description: "List enrolled local WeChat Memory devices and their online/sync status.",
+      annotations: ro,
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    },
+    {
+      name: "memory_sync_overview",
+      description: "Get recent auto-sync runs, failure reasons, and aggregate counts (no chat bodies).",
+      annotations: ro,
+      inputSchema: {
+        type: "object",
+        properties: { limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "memory_submit_query",
+      description: "Submit a bounded read-only query to an online authorized device. Does not touch sync cursors or tasks.",
+      annotations: { readOnlyHint: true, destructiveHint: false },
+      inputSchema: {
+        type: "object",
+        required: ["device_id", "tool", "group_alias"],
+        properties: {
+          device_id: { type: "string" },
+          tool: { type: "string", enum: ["search_messages", "list_resources", "group_stats", "recent_messages"] },
+          group_alias: { type: "string", minLength: 1, maxLength: 64 },
+          keyword: { type: "string", maxLength: 128 },
+          hours: { type: "integer", minimum: 1, maximum: 168, default: 24 },
+          ttl_seconds: { type: "integer", minimum: 10, maximum: MAX_QUERY_TTL_SECONDS, default: 45 },
+        },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "memory_get_query_result",
+      description: "Poll status and minimal result of a previously submitted remote query.",
+      annotations: ro,
+      inputSchema: {
+        type: "object",
+        required: ["query_id"],
+        properties: { query_id: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "memory_cancel_query",
+      description: "Cancel a pending remote query before the device fulfills it.",
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      inputSchema: {
+        type: "object",
+        required: ["query_id"],
+        properties: { query_id: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+  ];
+}
+
+export async function handleMcpRpc(db, body, auditFn) {
+  if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
+    return { status: 400, payload: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC request" } } };
+  }
+  const id = body.id ?? null;
+  const ok = (result) => ({ status: 200, payload: { jsonrpc: "2.0", id, result } });
+  const err = (code, message) => ({ status: 200, payload: { jsonrpc: "2.0", id, error: { code, message } } });
+
+  if (body.method === "initialize") {
+    return ok({
+      protocolVersion: PROTOCOL,
+      capabilities: { tools: {} },
+      serverInfo: { name: "wechat-memory-cloud", version: "0.4.0" },
+    });
+  }
+  if (body.method === "notifications/initialized") {
+    return { status: 204, payload: null };
+  }
+  if (body.method === "ping") {
+    return ok({});
+  }
+  if (body.method === "tools/list") {
+    return ok({ tools: mcpToolDefinitions() });
+  }
+  if (body.method !== "tools/call") {
+    return err(-32601, `Method not found: ${body.method}`);
+  }
+
+  const name = body.params?.name;
+  const args = body.params?.arguments || {};
+  const nowIso = new Date().toISOString();
+
+  try {
+    let data;
+    if (name === "memory_list_devices") {
+      const { results } = await db.prepare(
+        "SELECT id, name, created_at, last_seen_at, revoked_at FROM devices ORDER BY created_at DESC LIMIT 50"
+      ).bind().all();
+      data = { devices: (results || []).filter((d) => !d.revoked_at) };
+    } else if (name === "memory_sync_overview") {
+      const limit = Math.min(50, Math.max(1, Number(args.limit || 10)));
+      const { results } = await db.prepare(
+        "SELECT id, device_id, status, started_at, finished_at, groups_count, messages_count, tasks_created, error_code FROM sync_runs ORDER BY started_at DESC LIMIT ?"
+      ).bind(limit).all();
+      data = { runs: results || [] };
+    } else if (name === "memory_submit_query") {
+      if (!ALLOWED_REMOTE_TOOLS.has(args.tool)) {
+        throw new Error("Unsupported remote query tool");
+      }
+      const groupAlias = String(args.group_alias || "").trim();
+      const deviceId = String(args.device_id || "").trim();
+      if (!deviceId || !groupAlias || groupAlias.length > 64) {
+        throw new Error("Invalid device_id or group_alias");
+      }
+      const dev = await db.prepare("SELECT id FROM devices WHERE id = ? AND revoked_at IS NULL").bind(deviceId).first();
+      if (!dev) throw new Error("Device not found or revoked");
+
+      const ttl = Math.min(MAX_QUERY_TTL_SECONDS, Math.max(10, Number(args.ttl_seconds || 45)));
+      const qid = "q_" + crypto.randomUUID().replace(/-/g, "");
+      const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
+      const params = {
+        group_alias: groupAlias,
+        keyword: typeof args.keyword === "string" ? args.keyword.slice(0, 128) : "",
+        hours: Math.min(168, Math.max(1, Number(args.hours || 24))),
+      };
+      await db.prepare(
+        "INSERT INTO remote_queries (id, device_id, tool_name, params_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, 'pending', ?, ?)"
+      ).bind(qid, deviceId, args.tool, JSON.stringify(params), nowIso, expiresAt).run();
+      await auditFn(db, "mcp", "remote_client", "remote_query.submitted", "query", qid, {
+        deviceId, tool: args.tool, groupAlias,
+      });
+      data = { query_id: qid, status: "pending", expires_at: expiresAt };
+    } else if (name === "memory_get_query_result") {
+      const qid = String(args.query_id || "").trim();
+      const row = await db.prepare(
+        "SELECT id, device_id, tool_name, status, result_json, error_code, created_at, expires_at, completed_at FROM remote_queries WHERE id = ?"
+      ).bind(qid).first();
+      if (!row) throw new Error("Query not found");
+      let status = row.status;
+      if ((status === "pending" || status === "claimed") && row.expires_at < nowIso) {
+        status = "expired";
+      }
+      data = {
+        query_id: row.id,
+        status,
+        tool: row.tool_name,
+        error_code: row.error_code || null,
+        result: row.result_json ? JSON.parse(row.result_json) : null,
+        completed_at: row.completed_at || null,
+      };
+    } else if (name === "memory_cancel_query") {
+      const qid = String(args.query_id || "").trim();
+      const res = await db.prepare(
+        "UPDATE remote_queries SET status = 'cancelled', completed_at = ? WHERE id = ? AND status IN ('pending', 'claimed')"
+      ).bind(nowIso, qid).run();
+      const cancelled = (res?.meta?.changes ?? 0) === 1;
+      await auditFn(db, "mcp", "remote_client", "remote_query.cancelled", "query", qid, { cancelled });
+      data = { query_id: qid, cancelled };
+    } else {
+      throw new Error(`Unknown tool: ${name}`);
+    }
+    return ok({
+      content: [{ type: "text", text: JSON.stringify(data) }],
+      structuredContent: data,
+    });
+  } catch (e) {
+    return ok({
+      isError: true,
+      content: [{ type: "text", text: String(e.message || e) }],
+    });
+  }
+}
+
+export async function claimPendingQuery(db, deviceId) {
+  const nowIso = new Date().toISOString();
+  const row = await db.prepare(
+    "SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 1"
+  ).bind(deviceId, nowIso).first();
+  if (!row) return { query: null };
+  await db.prepare(
+    "UPDATE remote_queries SET status = 'claimed', claimed_at = ? WHERE id = ? AND status = 'pending'"
+  ).bind(nowIso, row.id).run();
+  return {
+    query: {
+      id: row.id,
+      tool: row.tool_name,
+      params: JSON.parse(row.params_json),
+      expires_at: row.expires_at,
+    },
+  };
+}
+
+export async function completeQuery(db, deviceId, queryId, body, auditFn) {
+  const nowIso = new Date().toISOString();
+  const status = body.ok === false ? "failed" : "completed";
+  const serialized = body.result !== undefined ? JSON.stringify(body.result) : null;
+  if (serialized && new TextEncoder().encode(serialized).byteLength > MAX_RESULT_BYTES) {
+    throw new Error("result_too_large");
+  }
+  const errCode = typeof body.errorCode === "string" ? body.errorCode.slice(0, 64) : null;
+  const res = await db.prepare(
+    "UPDATE remote_queries SET status = ?, result_json = ?, error_code = ?, completed_at = ? WHERE id = ? AND device_id = ? AND status = 'claimed'"
+  ).bind(status, serialized, errCode, nowIso, queryId, deviceId).run();
+  const updated = (res?.meta?.changes ?? 0) === 1;
+  await auditFn(db, "device", deviceId, "remote_query.completed", "query", queryId, { status, updated });
+  return { ok: updated, status };
+}

@@ -73,6 +73,10 @@ class Console:
         self.more = None
         ttk.Label(bar, text="运行终端   /   只读").pack(side="left")
         ttk.Button(bar, text="清屏", command=self.clear).pack(side="right")
+        self.log_filter = ttk.Entry(bar, width=16)
+        self.log_filter.pack(side="right", padx=4)
+        self.log_filter.bind("<Return>", lambda _: self.find_log())
+        ttk.Button(bar, text="搜日志", command=self.find_log).pack(side="right", padx=2)
         self.log = ScrolledText(body, wrap="word", bg="#102433", fg="#dceaf1", padx=14, pady=12,
                                 font=("Microsoft YaHei UI", 10), state="disabled", relief="flat")
         self.log.pack(fill="both", expand=True)
@@ -90,6 +94,25 @@ class Console:
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
+
+    def find_log(self):
+        term = self.log_filter.get().strip()
+        self.log.tag_remove("match", "1.0", "end")
+        if not term:
+            return
+        pos = "1.0"
+        hits = 0
+        while True:
+            pos = self.log.search(term, pos, stopindex="end", nocase=True)
+            if not pos:
+                break
+            end = f"{pos}+{len(term)}c"
+            self.log.tag_add("match", pos, end)
+            if hits == 0:
+                self.log.see(pos)
+            hits += 1
+            pos = end
+        self.log.tag_config("match", background="#f59e0b", foreground="#102433")
 
     def write(self, text):
         self.log.configure(state="normal")
@@ -257,10 +280,21 @@ class Console:
 
 
 def main():
-    root = tk.Tk()
-    app = Console(root)
-    app.monitor()
-    root.mainloop()
+    from service_manager import DEFAULT_HOME, SingleInstanceGuard
+    guard = SingleInstanceGuard(DEFAULT_HOME / "desktop.lock")
+    if not guard.acquire():
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showinfo("微信记忆", "已有另一个微信记忆工作台实例正在运行。")
+        root.destroy()
+        return
+    try:
+        root = tk.Tk()
+        app = Console(root)
+        app.monitor()
+        root.mainloop()
+    finally:
+        guard.release()
 
 
 if __name__ == "__main__":

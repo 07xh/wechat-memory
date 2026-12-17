@@ -61,10 +61,10 @@ TYPES = {"全部":"", "文字":"text", "图片":"image", "语音":"voice", "视�
          "表情":"emoji", "位置":"location", "通话":"call", "系统":"system"}
 
 
-def browse(client, chat, start, end, kind="", query="", offset=0, anchor=None, voice=False):
+def browse(client, chat, start, end, kind="", query="", offset=0, anchor=None, voice=False, sender=""):
     if not chat or chat not in client.allowed or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}@chatroom", chat):
         raise PermissionError
-    if kind not in TYPES.values() or not 0 <= start <= end or offset < 0 or len(query)>128:
+    if kind not in TYPES.values() or not 0 <= start <= end or offset < 0 or len(query)>128 or len(sender)>80:
         raise ValueError
     fmt = "%Y-%m-%d %H:%M:%S"
     args = dict(chat=chat, start_time=datetime.fromtimestamp(start).strftime(fmt),
@@ -120,6 +120,9 @@ def browse(client, chat, start, end, kind="", query="", offset=0, anchor=None, v
             text += "\n" + row["description"][:600]
         for part in (row.get("forwarded_messages") or [])[:50]:
             text += "\n" + str(part.get("sender",""))[:60] + " · " + str(part.get("text",""))[:500]
+        sender_text = redact_message(str(row.get("sender") or "未知"), 60)
+        if sender and sender.strip().casefold() not in sender_text.casefold():
+            continue
         items.append((ts, ident, str(row.get("type",""))[:30],
-                      redact_message(str(row.get("sender") or "未知"),60), redact_message(text,2000)))
+                      sender_text, redact_message(text,2000)))
     return sorted(items,reverse=True), following

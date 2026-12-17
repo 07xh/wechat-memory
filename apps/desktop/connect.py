@@ -81,8 +81,17 @@ def execute(config, args):
         raise ValueError
     tasks = []
     if args.command in ("audit", "plan"):
-        with TaskReader(start(config["ticktick"]), set(), 60) as reader:
-            tasks = reader.load(config["projects"], end)
+        if config.get("ticktick"):
+            with TaskReader(start(config["ticktick"]), set(), 60) as reader:
+                tasks = reader.load(config["projects"], end)
+        else:
+            from dida_client import DidaHttpClient, load_dida_token
+            token = load_dida_token(config)
+            if not token:
+                raise ValueError("未配置滴答服务或令牌")
+            dida = DidaHttpClient(token)
+            dida.initialize()
+            tasks = dida.load_tasks(config["projects"], end)
     with LocalClient(start(config["reader"]), set(groups.values()), 90) as client:
         client.voice = args.voice
         if args.command == "members":

@@ -22,9 +22,11 @@ MAX_LINK_LEN = 512
 TASK_RULES = (
     ("exam", re.compile(r"考试|测验|考核|期中|期末|补考", re.I)),
     ("signup", re.compile(r"报名|登记|申请|预约|填报", re.I)),
-    ("activity", re.compile(r"签到|打卡|活动|讲座|会议|竞赛|比赛", re.I)),
+    ("activity", re.compile(r"签到|打卡|活动|讲座|会议|班会|年级大会|大会|例会|查寝|查宿|晚点名|宿舍检查|卫生检查|内务检查|竞赛|比赛", re.I)),
     ("homework", re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|互评|作图|结课", re.I)),
 )
+
+SUPPLEMENT_ACTION = re.compile(r"补充说明|补充通知|补充一下|另附|附加说明|地点改为|教室改为|时间改为", re.I)
 
 IGNORE_TASK_WORDS = re.compile(r"已收齐", re.I)
 
@@ -485,20 +487,28 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
     if kind is None:
         kind = next((name for name, words in custom_rules
                      if any(isinstance(word, str) and word.casefold() in folded for word in words)), None)
+    short_update = False
     if kind is None:
-        return None
+        if action in ("reschedule", "cancel", "correct") or SUPPLEMENT_ACTION.search(text):
+            kind = "update"
+            short_update = True
+            if action == "create":
+                action = "correct"
+        else:
+            return None
     cleaned = redact_message(text)
-    if len(cleaned) < 4:
+    if len(cleaned) < (2 if short_update else 4):
         return None
     deadline = ({"precision": "unknown"} if practice_notice and "每周" in text
                 and not re.search(r"截止|截至|最迟|之前|以前|\d[点时：:]", text)
                 else due_date(text, sent_ts))
+    manual = (practice_notice and deadline["precision"] == "unknown") or short_update
     return {
         "kind": kind,
         "action": action,
         "title": contract_text(cleaned, 120),
         "deadline": deadline,
         "links": extract_https_links(text),
-        **({"manualReview": True} if practice_notice and deadline["precision"] == "unknown" else {}),
+        **({"manualReview": True} if manual else {}),
     }
 

@@ -5,7 +5,7 @@ from audit import decode
 from preview import read_pages
 from rules import redact_message
 
-EXTENSIONS = {".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".csv", ".md",
+EXTENSIONS = {".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".csv", ".md", ".zip",
               ".jpg", ".jpeg", ".png", ".webp"}
 PAGE = 3000
 

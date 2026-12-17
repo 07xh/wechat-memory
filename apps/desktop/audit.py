@@ -36,20 +36,38 @@ def audit(fetch, chat, allowed, start, end, tasks):
             raise ValueError("消息格式或长度异常")
         quote = (row.get("quoted") or {}).get("text", "")
         kind = row.get("type")
-        details = row.get("description", "") if kind in ("link", "merged_forward") else ""
+        details = row.get("description", "") if kind in ("link", "merged_forward", "forward") else ""
         if kind == "voice" and row.get("voice_text"):
             text = row["voice_text"]
+        if kind == "file":
+            fname = str(row.get("file_name") or "").strip()
+            if fname and fname not in text:
+                text = (text + " " + fname).strip()
+        if kind in ("merged_forward", "forward"):
+            parts = []
+            for child in (row.get("forwarded_messages") or [])[:50]:
+                if isinstance(child, dict):
+                    ctext = str(child.get("text") or "").strip()
+                    if ctext:
+                        parts.append(ctext[:500])
+            if parts:
+                joined = " ".join(parts)
+                if joined not in text:
+                    text = (text + " " + joined).strip()
         if details and details not in text:
             text += " " + details
-        if len(text) > 20000 or len(quote) > 20000:
+        if len(text) > 20000:
+            text = text[:20000]
+        if len(quote) > 20000:
             raise ValueError("消息上下文超限")
         candidate = classify(text, row["timestamp"])
         if quote and (candidate or any(w in text for w in
-                ("改到", "改为", "改成", "取消", "延期", "推迟", "提前", "更正", "补交", "催交", "截止"))):
+                ("改到", "改为", "改成", "改期", "取消", "作废", "延期", "推迟", "延后", "顺延",
+                 "提前", "更正", "修正", "补充", "补交", "催交", "截止", "查寝", "地点", "时间"))):
             combined = classify(text + " 引用：" + quote, row["timestamp"])
             if combined:
                 candidate = combined
-        if not candidate and kind in ("file", "link", "merged_forward") and text.strip():
+        if not candidate and kind in ("file", "link", "merged_forward", "forward") and text.strip():
             from rules import redact_message
             candidate = dict(kind="resource", action="review", title=redact_message(text, 120),
                              deadline={"precision": "unknown"}, manualReview=True)
@@ -58,7 +76,7 @@ def audit(fetch, chat, allowed, start, end, tasks):
         key = normalize_task_subject(candidate["title"])
         matches = index.get(key, set())
         review = (candidate["action"] != "create" or candidate.get("manualReview")
-                  or not key or matches or row.get("quoted") or kind in ("file", "link", "merged_forward", "voice"))
+                  or not key or matches or row.get("quoted") or kind in ("file", "link", "merged_forward", "forward", "voice"))
         evidence = json.dumps([chat, row["timestamp"], row["local_id"], text, quote],
                               ensure_ascii=True, separators=(",", ":"))
         fingerprint = hashlib.sha256(evidence.encode()).hexdigest()
