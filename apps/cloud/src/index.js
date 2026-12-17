@@ -1,4 +1,4 @@
-import { ControlError, listControls, saveControl, pollControl, reportControl } from "./control.js";
+import { auditSummary, ControlError, listControls, saveControl, pollControl, reportControl } from "./control.js";
 
 const encoder = new TextEncoder();
 const MAX_JSON_BYTES = 8 * 1024;
@@ -414,6 +414,11 @@ export async function handleRequest(request, env) {
       if (body.op === "poll") {
         assertOnlyKeys(body, ["op", "groups"]);
         return json(request, env, requestId, await pollControl(db, device, body.groups));
+      }
+      if (body.op === "audit_summary") {
+        const summary = auditSummary(body);
+        await audit(db, "device", device.id, "snapshot.reviewed", "device", device.id, summary);
+        return json(request, env, requestId, { acknowledged: true, status: summary.status });
       }
       if (body.op === "report") {
         return json(request, env, requestId, await reportControl(db, device, body));

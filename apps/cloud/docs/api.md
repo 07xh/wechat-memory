@@ -111,3 +111,13 @@ Updates use optimistic revision checks. A one-time run request is not duplicated
 ## Data boundary
 
 The control plane stores device metadata, user-selected group labels, opaque local HMAC group keys, schedule/rule policy, run state, timestamps and per-group counts. It does not accept message bodies, contact lists, message identifiers, attachment contents, raw WeChat databases or TickTick task content. This API controls the local reader; it does not synchronize WeChat content.
+
+### Snapshot audit summaries
+
+POST /v1/devices/me/control with device authentication and exactly these fields:
+
+```json
+{"op":"audit_summary","groups":2,"failed":1,"cached":1,"candidates":2,"review":1}
+```
+
+The Worker computes ok, partial or failed and appends snapshot.reviewed to the admin audit log. It never acknowledges a pending sync request, updates sync metrics or stores group labels in this event. Each accepted POST appends one event. No automatic retries. Offline generator: python apps/desktop/receipt.py DIRECTORY from repository root. This prints counts only and does not send them. Cloud tests also require Python 3.12 for the cross-runtime fixture.

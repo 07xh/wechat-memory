@@ -312,3 +312,16 @@ export async function reportControl(db, device, input, now = new Date().toISOStr
   }
   return { acknowledged: true };
 }
+
+// Snapshot reconciliation is not a sync run. Do not change device controls.
+export function auditSummary(input) {
+  if (!fields(input, ["op", "groups", "failed", "cached", "candidates", "review"]) ||
+      input.op !== "audit_summary" || !integer(input.groups, 1, 100) ||
+      !integer(input.failed, 0, input.groups) ||
+      !integer(input.cached, 0, input.groups - input.failed) ||
+      !integer(input.candidates, 0, (input.groups - input.failed) * 30000) ||
+      !integer(input.review, 0, input.candidates)) fail("invalid_audit_summary");
+  const {groups, failed, cached, candidates, review} = input;
+  const status = failed === 0 ? "ok" : failed === groups ? "failed" : "partial";
+  return {status, groups, failed, cached, candidates, review};
+}

@@ -564,3 +564,56 @@ test("missing storage fails closed", async () => {
   }, env);
   assert.equal(result.response.status, 503);
 });
+
+test("offline audit summary stays separate from device sync status", async () => {
+  const env = makeEnv();
+  const code = await createPairing(env);
+  const paired = await pair(env, code.body.pairingCode);
+  const headers = { Authorization: "Bearer " + paired.body.deviceToken, "Content-Type": "application/json" };
+  const send = (body, h = headers) => call("/v1/devices/me/control",
+    { method: "POST", headers: h, body: JSON.stringify(body) }, env);
+  const sample = {op:"audit_summary", groups:2, failed:1, cached:1, candidates:2, review:1};
+  assert.equal((await send(sample, {"Content-Type":"application/json"})).response.status, 401);
+  for (const bad of [{text:"secret"}, {groups:0}, {failed:3}, {cached:2}, {review:3},
+                     {candidates:30001}, {review:true}, {request:1}]) {
+    assert.equal((await send({...sample, ...bad})).response.status, 422);
+  }
+  const poll = await send({op:"poll", groups:[{key:"A".repeat(43),label:"demo"}]});
+  assert.equal(poll.response.status, 200);
+  const controls = async () => (await call("/v1/admin/controls", {headers:adminHeaders(env)}, env)).body.controls;
+  const before = await controls();
+  assert.equal((await send(sample)).body.status, "partial");
+  assert.deepEqual(await controls(), before);
+  const view = await call("/v1/admin/audit", {headers:adminHeaders(env)}, env);
+  const events = view.body.events.filter(e => e.action === "snapshot.reviewed");
+  assert.equal(events.length, 1);
+  assert.deepEqual(JSON.parse(events[0].details_json),
+    {status:"partial",groups:2,failed:1,cached:1,candidates:2,review:1});
+});
+
+test("Python snapshot receipts reach Worker with only aggregate counts", async (t) => {
+  const {mkdtempSync, writeFileSync, copyFileSync, rmSync} = await import("node:fs");
+  const {tmpdir} = await import("node:os");
+  const {join} = await import("node:path");
+  const {fileURLToPath} = await import("node:url");
+  const {spawnSync} = await import("node:child_process");
+  const dir = mkdtempSync(join(tmpdir(), "memory-test-"));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const source = fileURLToPath(new URL("../../desktop/", import.meta.url));
+  const env = makeEnv();
+  const code = await createPairing(env);
+  const paired = await pair(env, code.body.pairingCode);
+  const headers = { Authorization: "Bearer " + paired.body.deviceToken, "Content-Type": "application/json" };
+  writeFileSync(join(dir, "groups.json"), JSON.stringify({g1:"demo"}));
+  for (const [exit, status, cached] of [[1,"failed",0],[0,"ok",0],[0,"ok",1],[2,"partial",1]]) {
+    if (exit === 0 && !cached) copyFileSync(join(source,"example.json"), join(dir,"g1.json"));
+    if (exit === 2) writeFileSync(join(dir,"groups.json"), JSON.stringify({g1:"demo",g2:"missing"}));
+    const result = spawnSync(process.platform === "win32" ? "python" : "python3",
+      [join(source,"receipt.py"), dir], {encoding:"utf8",timeout:15000});
+    assert.equal(result.status, exit, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {op:"audit_summary",groups:exit===2?2:1,
+      failed:exit===0?0:1,cached,candidates:exit===1?0:1,review:exit===1?0:1});
+    const reply = await call("/v1/devices/me/control", {method:"POST",headers,body:result.stdout}, env);
+    assert.equal(reply.body.status, status);
+  }
+});
