@@ -16,17 +16,14 @@
 | :--- | :--- | :--- |
 | 上游 `wechat-readonly-mcp` 握手与 16 工具发现 | **已通过真实 Windows 环境测试** | 实机解锁 20 个数据库、检测到 207 个本地文件、`voice_db_unlocked=true` |
 | 群聊列表 (`discover`) | **已通过真实 Windows 环境测试** | 实机读取 47 个真实群聊 |
-| 指定群历史消息与最新消息时间 (`timeline`) | **已通过真实 Windows 环境测试** | 实机返回近 7 天最新 30 条与准确截止时间戳 |
-| 消息分页 (`browse` + `next_offset`) | **已通过真实 Windows 环境测试** | 实机验证第 1 页 (30 条) -> 第 2 页 (30 条) 连续翻页 |
-| 中文关键词搜索 (`browse` / `lookup` / `search_groups`) | **已通过真实 Windows 环境测试** | 实机单群与跨群中文搜索均返回真实命中，0 失败 |
-| 引用回复与资源清单 (`quote` / `resources`) | **已通过真实 Windows 环境测试** | 实机 30 天窗口扫描 844 条媒体资源 |
-| 群成员查询与群消息统计 (`members` / `stats`) | **已通过真实 Windows 环境测试** | 实机验证 198 成员与 401 条 7 天统计 |
-| 服务重启后的状态恢复 | **已通过真实 Windows 环境测试** | 关闭并重启上游 stdio 进程后重新读取成功 |
-| 14 类通知分类、合并转发子消息、纯文件通知 | **已通过单元测试** | `test_phase2_3.py` 覆盖查寝、年级大会、短消息改期、补充说明、合并转发、文件 |
-| 持久化去重库与补偿队列 (`dedup_store.py`) | **已通过单元测试** | SQLite 去重、已完成保护、指数退避重试均通过 |
-| 滴答清单 HTTP MCP 与写入安全引擎 (`dida_client.py`) | **已通过模拟集成测试** | 覆盖已完成防重、改期更新、取消转人工审核、写入回读确认、默认 `dry_run=True`；**未切换生产写入端** |
-| 多媒体工具 (`multimedia.py` / ZIP 预览 / OCR 降级) | **已通过单元测试** | ZIP 路径穿越拦截与可选 OCR 探测通过；真实 V2/WXGF 原图解密依赖上游 `PyAV` 已就绪 |
-| 云端 `/mcp` 远程只读接口与查询中继 (`apps/cloud`) | **已通过模拟集成测试** | 22/22 Node 测试通过，覆盖 `initialize` / `tools/list` / `submit` / 设备 `claim` & `complete` |
-| 统一管理网站 (`GET /ui`) | **已通过模拟集成测试** | Worker 响应 200 HTML、暗色模式与移动端适配通过 |
-| Windows 图形工作台（单实例锁、自动检测、日志搜索） | **已通过单元测试** | 78/78 Python 单元测试通过；独立 EXE 打包尚未构建 |
-| 云端生产部署与滴答生产写入切换 | **未部署生产** | 需用户确认生产令牌、D1 迁移窗口及旧写入端停用时机 |
+| 指定群历史消息、分页、中文单群/跨群搜索 | **已通过真实 Windows 环境测试** | 实机连续分页 30+30 条、单群与跨群中文搜索 0 失败 |
+| 引用回复、资源清单、群成员、群统计、重启恢复 | **已通过真实 Windows 环境测试** | 实机 30 天资源 844 项、群成员 198 人、7 天统计 401 条、重启恢复通过 |
+| 真实文档与压缩包解析 (`.pdf`/`.docx`/`.xlsx`/`.pptx`/`.txt`/`.csv`/`.zip`) | **已通过真实 Windows 环境测试** | 7 种真实本地微信接收文件全部成功提取正文；`.zip` 安全目录预览实机列出 48 项无路径穿越 |
+| 真实 V2/WXGF 图片解密 (`wechat_get_image`) | **已编写代码（本机未完成真实解锁）** | 实机调用接口返回 `count=0`，原因：当前 `Weixin.exe` 未登录且 `v2_image_key_cached=false`；需微信在线时刷新图片密钥后复测 |
+| 离线语音转写 (`wechat_get_voice`) 与离线 OCR (`multimedia.py`) | **已编写代码（可选模型未下载）** | `voice_db_unlocked=true`，但按需加载策略下 `SenseVoiceSmall` (~160 MB) 与 `rapidocr-onnxruntime` 尚未安装，优雅降级正常 |
+| Windows 打包与隔离 GUI 启动 (`package_windows.py` / `test_install.py`) | **已通过真实 Windows 环境测试** | 已补齐 5 个新增核心模块至打包清单；`python -I` 隔离环境直接从 `payload/` 启动 `window.Console` 通过 |
+| 14 类通知分类、合并转发子消息、纯文件通知、持久化去重 (`dedup_store.py`) | **已通过单元测试** | `test_phase2_3.py` 覆盖查寝、年级大会、短消息改期、补充说明、合并转发、文件与 SQLite 补偿队列 |
+| 滴答清单业务接线与写入安全 (`dida_client.py` / `connect.py` / `scheduled.py`) | **已通过模拟集成测试** | 已接线 `connect.py sync` 与 `scheduled.py` (`syncMode`)；默认 `audit`，仅在 `syncMode=sync_live` 且 `confirmProductionWrite=true` 双重确认下才允许写入 |
+| 远程 MCP 全链路 (`Cloud /mcp` -> 队列 -> Windows `remote_worker.py` -> 结果回传) | **已通过模拟集成测试** | 跨语言 E2E（Node Worker HTTP + Python `remote_worker.py` + stdio MCP）通过，授权群返回最小结果，越权群返回 `group_not_authorized` |
+| 统一管理网站 (`GET /ui`) | **已通过模拟集成测试** | Worker 响应 200 HTML、移动端适配与暗色模式通过 |
+| 云端生产部署（D1 `0004` 迁移）与滴答生产写入切换 | **未部署生产** | 需用户确认生产凭证、迁移窗口及旧写入端停用时机 |

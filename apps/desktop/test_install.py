@@ -28,3 +28,32 @@ class Packaging(unittest.TestCase):
             manifest.write_text(json.dumps(data), encoding="utf8")
             self.assertNotEqual(old, change(source, root))
             self.assertEqual(old, change(source, root, True))
+
+    def test_packaged_gui_and_core_modules_isolated(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "bundle"
+            build(bundle)
+            payload = bundle / "payload"
+            for required in (
+                "service_manager.py", "dida_client.py", "dedup_store.py",
+                "multimedia.py", "remote_worker.py", "window.py",
+            ):
+                self.assertTrue((payload / required).is_file(), f"Missing {required} in package")
+            # Run an isolated Python process with ONLY payload/ on sys.path (no apps/desktop!)
+            script = (
+                "import sys; sys.path.insert(0, sys.argv[1]); "
+                "import service_manager, dida_client, dedup_store, multimedia, remote_worker, connect, scheduled, setup_ui, window; "
+                "import tkinter as tk; "
+                "root = tk.Tk(); root.withdraw(); app = window.Console(root); root.update(); root.destroy(); "
+                "print('PACKAGED_GUI_OK')"
+            )
+            proc = subprocess.run(
+                [sys.executable, "-I", "-c", script, str(payload)],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+            self.assertIn("PACKAGED_GUI_OK", proc.stdout)

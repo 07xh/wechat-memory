@@ -80,7 +80,8 @@ def execute(config, args):
     if args.command == "search" and (not args.keyword or args.group not in groups):
         raise ValueError
     tasks = []
-    if args.command in ("audit", "plan"):
+    dida_http = None
+    if args.command in ("audit", "plan", "sync"):
         if config.get("ticktick"):
             with TaskReader(start(config["ticktick"]), set(), 60) as reader:
                 tasks = reader.load(config["projects"], end)
@@ -89,9 +90,9 @@ def execute(config, args):
             token = load_dida_token(config)
             if not token:
                 raise ValueError("未配置滴答服务或令牌")
-            dida = DidaHttpClient(token)
-            dida.initialize()
-            tasks = dida.load_tasks(config["projects"], end)
+            dida_http = DidaHttpClient(token)
+            dida_http.initialize()
+            tasks = dida_http.load_tasks(config["projects"], end)
     with LocalClient(start(config["reader"]), set(groups.values()), 90) as client:
         client.voice = args.voice
         if args.command == "members":
@@ -111,13 +112,44 @@ def execute(config, args):
             batches = {alias: client.reconcile(chat, begin, end, tasks)
                        for alias, chat in groups.items()}
             return build_plan(batches, tasks, end), 0
+        if args.command == "sync":
+            from dedup_store import DedupStore
+            from dida_client import sync_candidates
+            dedup_path = Path(config.get("dedupDb") or (Path.home() / ".wechat-memory" / "dedup.sqlite"))
+            dedup = DedupStore(dedup_path)
+            write_live = bool(getattr(args, "write", False) and config.get("confirmProductionWrite") is True)
+            all_candidates = []
+            group_reports = []
+            for alias, chat in groups.items():
+                try:
+                    cands = client.reconcile(chat, begin, end, tasks)
+                    all_candidates.extend(cands)
+                    group_reports.append({
+                        "status": "ok",
+                        "candidates": len(cands),
+                        "review": sum(1 for c in cands if c.get("status") == "review"),
+                    })
+                except (ProviderError, ValueError, KeyError, OSError):
+                    group_reports.append({"status": "unavailable"})
+            sync_result = sync_candidates(
+                dida_http if write_live else None,
+                all_candidates,
+                tasks,
+                config["projects"][0],
+                dedup,
+                dry_run=not write_live,
+                now=end,
+            )
+            failed_groups = sum(1 for g in group_reports if g["status"] != "ok")
+            code = 1 if failed_groups == len(group_reports) else 2 if (failed_groups or sync_result["failed"]) else 0
+            return {"mode": "sync", "sync": sync_result, "groups": group_reports}, code
         report = check_groups(client, list(groups.values()), begin, end, tasks)
         return {"mode": args.command, "summary": receipt(report), "groups": report["groups"]}, report["exit_code"]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["members", "stats", "search-groups", "messages", "search", "preview", "audit", "plan", "resources", "file"])
+    parser.add_argument("command", choices=["members", "stats", "search-groups", "messages", "search", "preview", "audit", "plan", "sync", "resources", "file"])
     parser.add_argument("config", type=Path)
     parser.add_argument("--group")
     parser.add_argument("--keyword")
@@ -126,6 +158,7 @@ if __name__ == "__main__":
     parser.add_argument("--item")
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--voice", action="store_true")
+    parser.add_argument("--write", action="store_true")
     parser.add_argument("--html", type=Path)
     args = parser.parse_args()
     if args.html and args.command != "plan":

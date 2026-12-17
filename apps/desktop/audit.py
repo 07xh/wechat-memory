@@ -80,7 +80,7 @@ def audit(fetch, chat, allowed, start, end, tasks):
         evidence = json.dumps([chat, row["timestamp"], row["local_id"], text, quote],
                               ensure_ascii=True, separators=(",", ":"))
         fingerprint = hashlib.sha256(evidence.encode()).hexdigest()
-        output.append({"source": fingerprint, "sent": row["timestamp"]} |
+        output.append({"source": fingerprint, "sent": row["timestamp"], "chat_id": chat, "local_id": row["local_id"]} |
                       {k: candidate[k] for k in ("title", "kind", "action", "deadline")} |
                       {"matches": len(matches), "status": "review" if review else "preview"})
     return output

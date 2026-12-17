@@ -166,3 +166,134 @@ test("remote MCP supports initialize, tools/list, submit, device claim/complete,
   assert.equal(fetched.result.structuredContent.status, "completed");
   assert.equal(fetched.result.structuredContent.result.total, 42);
 });
+
+test("E2E: remote MCP -> Cloud Worker -> Python remote_worker.py -> demo_provider -> result relay", async () => {
+  const http = await import("node:http");
+  const { execFile, execFileSync } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const execFileAsync = promisify(execFile);
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+
+  const db = new QueryFakeDB();
+  const adminToken = "a".repeat(40);
+  const deviceToken = "wxu_" + "d".repeat(40);
+  const deviceId = "wxd_" + "e".repeat(24);
+  db.devices.set(deviceId, {
+    id: deviceId,
+    name: "win-e2e",
+    token_hash: await sha256Hex(deviceToken),
+    created_at: new Date().toISOString(),
+    last_seen_at: new Date().toISOString(),
+    revoked_at: null,
+  });
+  const env = { DB: db, ADMIN_API_TOKEN: adminToken };
+
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = chunks.length ? Buffer.concat(chunks) : undefined;
+    const url = `http://127.0.0.1:${server.address().port}${req.url}`;
+    const webReq = new Request(url, {
+      method: req.method,
+      headers: req.headers,
+      body: ["GET", "HEAD"].includes(req.method) ? undefined : body,
+    });
+    const webRes = await worker.fetch(webReq, env);
+    res.writeHead(webRes.status, Object.fromEntries(webRes.headers.entries()));
+    res.end(Buffer.from(await webRes.arrayBuffer()));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wm-e2e-"));
+  const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+  const desktopDir = path.join(repoRoot, "apps", "desktop");
+  const pyExe = process.platform === "win32"
+    ? execFileSync("python", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim()
+    : execFileSync("python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim();
+  const cfgPath = path.join(tmpDir, "local.json");
+  const fixturePath = path.join(tmpDir, "fixture_mcp.py");
+  fs.writeFileSync(fixturePath, [
+    "import json, sys, time",
+    "now = int(time.time())",
+    "for line in sys.stdin.buffer:",
+    "    req = json.loads(line)",
+    "    m = req['method']",
+    "    if m == 'initialize': res = {'protocolVersion': '2025-03-26', 'capabilities': {'tools': {}}}",
+    "    elif m == 'notifications/initialized': continue",
+    "    elif m == 'tools/list': res = {'tools': [{'name': 'wechat_get_messages'}]}",
+    "    elif m == 'tools/call':",
+    "        a = req['params']['arguments']",
+    "        page = {'chat_id': a['chat'], 'offset': a.get('offset', 0), 'has_more': False, 'messages': [{'local_id': 1, 'timestamp': now - 60, 'type': 'text', 'sender': '老师', 'text': '周五提交实验报告'}]}",
+    "        res = {'content': [{'type': 'text', 'text': json.dumps({'data': page})}]}",
+    "    print(json.dumps({'jsonrpc': '2.0', 'id': req['id'], 'result': res}), flush=True)",
+  ].join("\n"), "utf8");
+  fs.writeFileSync(cfgPath, JSON.stringify({
+    reader: [pyExe, "-u", fixturePath],
+    groups: { g1: "demo@chatroom" },
+  }), "utf8");
+
+  try {
+    const mcp = async (payload) => {
+      const r = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + adminToken, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      return r.json();
+    };
+
+    // 1. Authorized query via MCP
+    const sub1 = await mcp({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "memory_submit_query", arguments: { device_id: deviceId, tool: "recent_messages", group_alias: "g1", hours: 24 } },
+    });
+    const qid1 = sub1.result.structuredContent.query_id;
+
+    const { stdout: out1 } = await execFileAsync(pyExe, [path.join(desktopDir, "remote_worker.py"), cfgPath, "--cloud-url", baseUrl, "--once"], {
+      env: { ...process.env, WECHAT_CLOUD_DEVICE_TOKEN: deviceToken },
+      encoding: "utf8",
+    });
+    assert.equal(JSON.parse(out1).status, "completed");
+
+    const res1 = await mcp({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "memory_get_query_result", arguments: { query_id: qid1 } },
+    });
+    assert.equal(res1.result.structuredContent.status, "completed");
+    assert.equal(res1.result.structuredContent.result.group, "g1");
+
+    // 2. Unauthorized group must fail closed on Windows consumer
+    const sub2 = await mcp({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "memory_submit_query", arguments: { device_id: deviceId, tool: "recent_messages", group_alias: "unauth", hours: 24 } },
+    });
+    const qid2 = sub2.result.structuredContent.query_id;
+
+    const { stdout: out2 } = await execFileAsync(pyExe, [path.join(desktopDir, "remote_worker.py"), cfgPath, "--cloud-url", baseUrl, "--once"], {
+      env: { ...process.env, WECHAT_CLOUD_DEVICE_TOKEN: deviceToken },
+      encoding: "utf8",
+    });
+    assert.equal(JSON.parse(out2).error, "group_not_authorized");
+
+    const res2 = await mcp({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "memory_get_query_result", arguments: { query_id: qid2 } },
+    });
+    assert.equal(res2.result.structuredContent.status, "failed");
+    assert.equal(res2.result.structuredContent.error_code, "group_not_authorized");
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

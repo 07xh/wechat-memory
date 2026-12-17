@@ -130,6 +130,30 @@ class Phase2And3Tests(unittest.TestCase):
             with SingleInstanceGuard(lock):
                 pass
 
+    def test_scheduled_sync_mode_gating(self):
+        import json
+        from scheduled import run
+        seen_cmds = []
+
+        def fake_runner(cfg, args):
+            seen_cmds.append((args.command, getattr(args, "write", False)))
+            return {"groups": [{"status": "ok", "candidates": 1, "review": 0}]}, 0
+
+        now = 1797480000  # inside 07:00-23:00 CST window
+        with tempfile.TemporaryDirectory() as tmp:
+            for idx, (extra, expected) in enumerate([
+                ({}, ("audit", False)),
+                ({"syncMode": "sync_preview"}, ("sync", False)),
+                ({"syncMode": "sync_live"}, ("sync", False)),  # missing confirmProductionWrite -> stays dry-run!
+                ({"syncMode": "sync_live", "confirmProductionWrite": True}, ("sync", True)),
+            ]):
+                cfg = Path(tmp) / f"cfg{idx}.json"
+                cfg.write_text(json.dumps({"groups": {"g1": "demo@chatroom"}, **extra}), encoding="utf-8")
+                seen_cmds.clear()
+                report, code = run(cfg, now, runner=fake_runner)
+                self.assertEqual(code, 0)
+                self.assertEqual(seen_cmds, [expected])
+
 
 if __name__ == "__main__":
     unittest.main()

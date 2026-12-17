@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-17 — Packaging Fix, Dida Sync Wiring, Remote Query Consumer & Real Multimedia Acceptance
+
+### Fixed
+- **Windows Packaging (`apps/desktop/package_windows.py`)**: added `service_manager.py`, `dida_client.py`, `dedup_store.py`, `multimedia.py`, and `remote_worker.py` to `FILES` so packaged builds never miss runtime imports.
+- **Packaged GUI Smoke Test (`apps/desktop/test_install.py`)**: added `test_packaged_gui_and_core_modules_isolated` using `python -I` strictly against `bundle/payload` to guarantee packaged GUI startup in CI.
+
+### Added
+- **Dida365 Sync Wiring (`apps/desktop/connect.py`, `apps/desktop/scheduled.py`, `apps/desktop/audit.py`)**: added `connect.py sync` (default `dry_run=True`) and `scheduled.py` `syncMode` (`audit` / `sync_preview` / double-gated `sync_live` requiring `confirmProductionWrite: true`). Preserves old system as sole production writer by default.
+- **Windows Remote Query Consumer (`apps/desktop/remote_worker.py`)**: polls `/v1/devices/me/queries/claim`, enforces local `groups` allowlist, runs bounded read-only queries (`search_messages`, `recent_messages`, `group_stats`, `list_resources`), trims payloads to `<= 12 KiB`, and posts results to `/complete` without touching sync cursors or Dida365.
+- **Cross-Language Remote MCP E2E Test (`apps/cloud/tests/remote_mcp_and_ui.test.js`)**: validates full chain `MCP /mcp -> Cloud Queue -> Python remote_worker.py -> LocalClient -> Result Relay` including unauthorized-group fail-closed behavior.
+- **Real Windows Multimedia Acceptance**: verified 7 real local WeChat file formats (`.pdf`, `.docx`, `.xlsx`, `.pptx`, `.txt`, `.csv`, `.zip`) plus 48-entry safe ZIP preview; documented real-machine status for V2 image key, optional ASR model, and optional OCR engine in `docs/ACCEPTANCE.md`.
+
 ## 2026-12-17 — V3 Takeover & Real Environment Integration
 
 ### Added
