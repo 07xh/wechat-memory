@@ -1,10 +1,9 @@
 """Offline only. Accept pre-authorized message pages, never open a live account."""
 import json
-import re
 
 
 def read_pages(fetch, chat, allowed, start, end, max_pages=100):
-    if not chat or chat not in allowed:
+    if not isinstance(allowed, (set, frozenset)) or not chat or chat not in allowed:
         raise PermissionError("未授权的群")
     if not 0 <= start <= end:
         raise ValueError("时间范围无效")
@@ -27,7 +26,9 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
             seen[key] = row
         if page.get("has_more") is False or ("has_more" not in page and not rows and not offset):
             return [seen[k] for k in sorted(seen)]
-        if page.get("has_more") is not True or not rows or page.get("next_offset") != offset + len(rows):
+        if (page.get("has_more") is not True or not rows
+                or type(page.get("next_offset")) is not int
+                or page["next_offset"] != offset + len(rows)):
             raise ValueError("分页不连续")
         offset += len(rows)
     raise ValueError("超过预览页数上限")
@@ -36,12 +37,14 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
 def search(rows, keyword, limit=20):
     if not keyword.strip() or not 1 <= limit <= 50:
         raise ValueError("关键词或数量无效")
-    return [r["text"][:160] for r in rows if keyword in r["text"]][:limit]
+    from rules import redact_message
+    return [redact_message(r["text"], 160) for r in rows if keyword in r["text"]][:limit]
 
 
 def preview(rows):
-    return [{"time": r["timestamp"], "title": r["text"][:80]} for r in rows
-            if re.search("截止|提交|开会|集合", r["text"])]
+    from rules import classify
+    return [{"time": row["timestamp"], "title": candidate["title"]} for row in rows
+            if (candidate := classify(row["text"], row["timestamp"]))]
 
 
 if __name__ == "__main__":

@@ -1,0 +1,80 @@
+"""Pure local reconciliation. No remote writes or cursor mutation."""
+import json
+from preview import read_pages
+from rules import classify
+from task_subject import normalize_task_subject
+
+
+def decode(result):
+    if result.get("isError", False) is not False:
+        raise ValueError("上游工具失败")
+    blocks = result["content"]
+    if len(blocks) != 1 or blocks[0]["type"] != "text":
+        raise ValueError("上游返回格式异常")
+    raw = blocks[0]["text"]
+    if not isinstance(raw, str) or len(raw) > 2_000_000:
+        raise ValueError("响应异常或超限")
+    page = json.loads(raw)["data"]
+    if not isinstance(page, dict):
+        raise ValueError("缺少消息页")
+    return page
+
+
+def audit(fetch, chat, allowed, start, end, tasks):
+    """fetch supplies preauthorized, fixed-window MCP tool results."""
+    rows = read_pages(lambda *args: decode(fetch(*args)), chat, allowed, start, end)
+    index = {}
+    for task in tasks:
+        key = normalize_task_subject(task["title"], strip_review_prefix=True)
+        if key:
+            index.setdefault(key, set()).add(task["id"])
+    output = []
+    for row in rows:
+        text = row["text"]
+        if not isinstance(text, str) or len(text) > 20000:
+            raise ValueError("消息格式或长度异常")
+        candidate = classify(text, row["timestamp"])
+        if not candidate:
+            continue
+        key = normalize_task_subject(candidate["title"])
+        matches = index.get(key, set())
+        review = (candidate["action"] != "create" or candidate.get("manualReview")
+                  or not key or matches or row.get("quoted"))
+        output.append({k: candidate[k] for k in ("title", "kind", "action", "deadline")} |
+                      {"matches": len(matches), "status": "review" if review else "preview"})
+    return output
+
+
+def offline(snapshot, allowed):
+    pages = iter(snapshot["pages"])
+
+    def fetch(chat, offset, start, end):
+        page = next(pages, None)
+        if page is None or page["offset"] != offset:
+            raise ValueError("缺页或页序错误")
+        return page["result"]
+
+    output = audit(fetch, snapshot["chat"], allowed, snapshot["start"],
+                   snapshot["end"], snapshot["tasks"])
+    if next(pages, False) is not False:
+        raise ValueError("存在多余分页")
+    return output
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(description="离线核对本地快照，仅输出统计")
+    parser.add_argument("snapshot")
+    parser.add_argument("--allow", required=True)
+    args = parser.parse_args()
+    try:
+        with open(args.snapshot, "rb") as stream:
+            payload = stream.read(8_000_001)
+        if len(payload) > 8_000_000:
+            raise ValueError
+        rows = offline(json.loads(payload), {args.allow})
+        print(json.dumps({"candidates": len(rows),
+                          "review": sum(r["status"] == "review" for r in rows)}))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+        sys.exit("对账失败，请核对授权、快照格式及分页完整性")
