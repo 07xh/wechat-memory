@@ -95,14 +95,14 @@ class LocalClient:
             self.close()
             raise ProviderError("本地服务超时或响应异常，请重新建立会话") from None
 
-    def _page(self, chat, offset, start, end, media=False):
+    def _page(self, chat, offset, start, end, media=False, limit=300):
         if chat not in self.allowed or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}@chatroom", chat):
             raise PermissionError("必须明确授权群 ID")
         def local(ts):
             return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
         return self._rpc("tools/call", {"name": TOOL, "arguments": {
             "chat": chat, "start_time": local(start), "end_time": local(end),
-            "offset": offset, "limit": 300, "include_media": media, "transcribe_voice": self.voice}})
+            "offset": offset, "limit": limit, "include_media": media, "transcribe_voice": self.voice}})
 
     def lookup(self, chat, start, end, keyword, limit=20):
         with self.lock:

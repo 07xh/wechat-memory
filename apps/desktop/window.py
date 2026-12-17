@@ -58,6 +58,9 @@ class Console:
         bar = line()
         self.group = ttk.Combobox(bar, state="readonly", width=18)
         self.group.pack(side="left")
+        self.page = None
+        ttk.Button(bar, text="最近消息", command=lambda:self.start("messages")).pack(side="left")
+        ttk.Button(bar, text="更早消息", command=lambda:self.start("older")).pack(side="left")
         self.keyword = ttk.Entry(bar)
         self.keyword.pack(side="left", expand=True, fill="x", padx=8)
         self.keyword.bind("<Return>", lambda _:self.start("search"))
@@ -102,6 +105,7 @@ class Console:
             self.refresh()
 
     def refresh(self):
+        self.page = None
         self.name.set(self.config.name)
         self.group.set("")
         self.group["values"] = ()
@@ -144,7 +148,18 @@ class Console:
         elif cmd == "status":
             args += [str(BASE/"scheduled.py"), str(self.config), "--status"]
         else:
-            args += [str(BASE/"connect.py"), cmd, str(self.config)]
+            args += [str(BASE/"connect.py"), "messages" if cmd == "older" else cmd, str(self.config)]
+            if cmd in ("messages", "older"):
+                group = self.group.get()
+                if not group or (cmd == "older" and (not self.page or self.page[0] != group)):
+                    self.write("请先选择群读取最近消息，或当前时间范围已读完。")
+                    return
+                self.request_group = group
+                args += ["--group="+group, "--hours", "72"]
+                if cmd == "older":
+                    args += ["--end", str(self.page[1]), "--offset", str(self.page[2])]
+                else:
+                    self.page = None
             if cmd == "search":
                 if not self.keyword.get().strip() or not self.group.get():
                     self.write("请选择群并输入关键词。")
@@ -164,7 +179,15 @@ class Console:
                     if cmd in ("Install", "Remove"):
                         continue
                     try:
-                        line = json.dumps(json.loads(line), ensure_ascii=False, indent=2)
+                        data = json.loads(line)
+                        if cmd in ("messages", "older"):
+                            self.bus.put({"page":data["更早偏移"], "end":data["截止时间戳"]})
+                            line = "\n".join(
+                                f"{r['时间']}  {r['发送人']}  [{r['类型']}]\n{r['内容']}" +
+                                ("\n  ↳ " + r["引用"] if r.get("引用") else "")
+                                for r in data["消息"]) or "最近 72 小时没有消息"
+                        else:
+                            line = json.dumps(data, ensure_ascii=False, indent=2)
                     except ValueError:
                         pass
                     self.bus.put(line.rstrip()[:40000])
@@ -177,7 +200,9 @@ class Console:
     def poll(self):
         while not self.bus.empty():
             event = self.bus.get()
-            if isinstance(event, tuple):
+            if isinstance(event, dict):
+                self.page = (self.request_group,event["end"],event["page"]) if event["page"] is not None else None
+            elif isinstance(event, tuple):
                 code,cmd = event
                 self.busy = False
                 self.state.set("就绪")

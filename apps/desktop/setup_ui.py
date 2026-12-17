@@ -99,6 +99,7 @@ def editor(app):
             widget = tk.Text(win,height=3 if key=="groups" else 2,width=48,wrap="none")
         widget.grid(row=i,column=1,sticky="ew",pady=5)
         entries[key] = widget
+    ttk.Button(win,text="选择群聊",command=lambda:choose_groups(win,entries)).grid(row=3,column=2)
     def save():
         try:
             data = config_from({k:w.get("1.0","end-1c") if isinstance(w,tk.Text) else w.get()
@@ -128,3 +129,79 @@ if __name__ == "__main__":
         sys.exit(diagnose(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))))
     except (OSError, ValueError, AttributeError, TypeError):
         sys.exit("配置文件不可用")
+
+
+def choose_groups(parent, entries):
+    import queue
+    import threading
+    from messages import discover
+    exe = entries["reader"].get().strip()
+    if not Path(exe).is_absolute() or not Path(exe).is_file():
+        return messagebox.showerror("请选择程序","请先选择本机读取服务程序。",parent=parent)
+    cmd = [exe, *entries["reader_args"].get("1.0","end-1c").splitlines()]
+    if not messagebox.askyesno("本机群列表","启动所选程序并读取本机群会话？上游可能附带最近消息摘要，本窗口只保留群名和 ID。",parent=parent):
+        return
+    dlg = tk.Toplevel(parent)
+    dlg.title("选择要读取的群")
+    dlg.transient(parent)
+    dlg.grab_set()
+    query = ttk.Entry(dlg, width=42)
+    query.pack(fill="x", padx=12, pady=6)
+    box = tk.Listbox(dlg, selectmode="extended", exportselection=False, width=56, height=15)
+    box.pack(fill="both", expand=True, padx=12)
+    rows = []
+    status = tk.StringVar()
+    ttk.Label(dlg,textvariable=status).pack()
+    def close():
+        dlg.destroy()
+        parent.grab_set()
+    dlg.protocol("WM_DELETE_WINDOW",close)
+    def add():
+        target = entries["groups"]
+        lines = target.get("1.0","end-1c").splitlines()
+        selected = {line.partition("=")[2].strip() for line in lines}
+        used = {line.partition("=")[0].strip() for line in lines}
+        number = 1
+        for i in box.curselection():
+            key = rows[i][0]
+            if key in selected:
+                continue
+            while f"g{number}" in used:
+                number += 1
+            lines.append(f"g{number}={key}")
+            number += 1
+        target.delete("1.0","end")
+        target.insert("1.0","\n".join(lines))
+        close()
+    def fetch():
+        term = query.get().strip()
+        bus = queue.Queue()
+        rows.clear()
+        box.delete(0,"end")
+        status.set("正在读取群会话…")
+        button.configure(state="disabled")
+        def worker():
+            try:
+                with LocalClient(start(cmd),set(),30) as client:
+                    bus.put(discover(client,term))
+            except Exception:
+                bus.put(None)
+        def poll():
+            if bus.empty():
+                dlg.after(100,poll)
+                return
+            found = bus.get()
+            button.configure(state="normal")
+            if found is None:
+                status.set("群列表不可用，请检查服务和账号，或手填群 ID")
+                return
+            rows.extend(found)
+            for key,name in rows:
+                box.insert("end",f"{name}   ·   {key}")
+            status.set(f"返回 {len(rows)} 个群，可按住 Ctrl 多选")
+        threading.Thread(target=worker,daemon=True).start()
+        poll()
+    button = ttk.Button(dlg,text="按群名查找",command=fetch)
+    button.pack(side="left",padx=12,pady=8)
+    ttk.Button(dlg,text="添加选中群",command=add).pack(side="right",padx=12)
+    fetch()

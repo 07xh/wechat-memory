@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from local_client import LocalClient, ProviderError
 from batch import check_groups
+from messages import timeline
 from resources import resources
 from review import build_plan, write_report
 from receipt import receipt
@@ -83,6 +84,8 @@ def execute(config, args):
             tasks = reader.load(config["projects"], end)
     with LocalClient(start(config["reader"]), set(groups.values()), 90) as client:
         client.voice = args.voice
+        if args.command == "messages":
+            return timeline(client, groups[args.group], begin, end, args.offset), 0
         if args.command in ("resources", "file"):
             return resources(client, groups[args.group], begin, end, args.command,
                              args.item, config.get("attachmentRoot"), args.offset), 0
@@ -98,7 +101,7 @@ def execute(config, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["search", "preview", "audit", "plan", "resources", "file"])
+    parser.add_argument("command", choices=["messages", "search", "preview", "audit", "plan", "resources", "file"])
     parser.add_argument("config", type=Path)
     parser.add_argument("--group")
     parser.add_argument("--keyword")
