@@ -142,7 +142,8 @@ class Phase2And3Tests(unittest.TestCase):
         now = 1797480000  # inside 07:00-23:00 CST window
         with tempfile.TemporaryDirectory() as tmp:
             for idx, (extra, expected) in enumerate([
-                ({}, ("audit", False)),
+                ({}, ("preview", False)),  # no Dida configured -> graceful preview fallback
+                ({"useExistingDidaDpapi": True}, ("audit", False)),
                 ({"syncMode": "sync_preview"}, ("sync", False)),
                 ({"syncMode": "sync_live"}, ("sync", False)),  # missing confirmProductionWrite -> stays dry-run!
                 ({"syncMode": "sync_live", "confirmProductionWrite": True}, ("sync", True)),

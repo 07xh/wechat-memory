@@ -53,8 +53,33 @@ class _DidaProxyHandler(urllib.request.ProxyHandler):
         return super().proxy_open(req, proxy, proxy_type)
 
 
+def _unprotect_dpapi_b64(encoded: str) -> str:
+    """Decrypt a Windows DPAPI base64 blob in memory for the current user only. Never logs plaintext."""
+    if not encoded or os.name != "nt":
+        return ""
+    import base64
+    import ctypes
+    from ctypes import wintypes
+
+    class _BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    raw = base64.b64decode(encoded)
+    buf = ctypes.create_string_buffer(raw, len(raw))
+    in_blob = _BLOB(len(raw), buf)
+    out_blob = _BLOB()
+    crypt32 = ctypes.windll.crypt32
+    kernel32 = ctypes.windll.kernel32
+    if not crypt32.CryptUnprotectData(ctypes.byref(in_blob), None, None, None, None, 0, ctypes.byref(out_blob)):
+        return ""
+    try:
+        return ctypes.string_at(out_blob.pbData, out_blob.cbData).decode("utf-8").strip()
+    finally:
+        kernel32.LocalFree(out_blob.pbData)
+
+
 def load_dida_token(config: dict | None = None) -> str:
-    """Resolve Dida365 PAT from env or local private token file. Never logs or prints token."""
+    """Resolve Dida365 PAT from env, private token file, or opted-in local Windows DPAPI bridge. Never logs token."""
     env_tok = os.environ.get("DIDA365_MCP_TOKEN", "").strip()
     if env_tok:
         return env_tok
@@ -62,6 +87,16 @@ def load_dida_token(config: dict | None = None) -> str:
         p = Path(config["didaTokenFile"].strip())
         if p.is_file():
             return p.read_text(encoding="utf-8").strip()
+    if config and config.get("useExistingDidaDpapi") is True:
+        bridge = Path.home() / ".wechat-cli" / "xiaoxu-bridge.json"
+        if bridge.is_file():
+            try:
+                data = json.loads(bridge.read_text(encoding="utf-8-sig"))
+                blob = str(data.get("ticktickTokenDpapi") or "").strip()
+                if blob:
+                    return _unprotect_dpapi_b64(blob)
+            except (OSError, ValueError):
+                pass
     return ""
 
 

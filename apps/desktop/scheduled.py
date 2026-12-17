@@ -65,6 +65,8 @@ def run(path, now, runner=execute, status=False):
         names = list(groups)
         sync_mode = str(config.get("syncMode") or "audit")
         cmd_name = "sync" if sync_mode in ("sync_preview", "sync_live") else "audit"
+        if cmd_name == "audit" and not config.get("ticktick") and not config.get("didaTokenFile") and not config.get("useExistingDidaDpapi"):
+            cmd_name = "preview"
         allow_write = sync_mode == "sync_live" and config.get("confirmProductionWrite") is True
         for (end, hours), indexes in jobs.items():
             subset = {names[i]: groups[names[i]] for i in indexes}
