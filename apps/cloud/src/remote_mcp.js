@@ -94,8 +94,8 @@ export async function handleMcpRpc(db, body, auditFn) {
       serverInfo: { name: "wechat-memory-cloud", version: "0.4.0" },
     });
   }
-  if (body.method === "notifications/initialized") {
-    return { status: 204, payload: null };
+  if (body.method === "notifications/initialized" || (body.method.startsWith("notifications/") && body.id === undefined)) {
+    return { status: 202, payload: null };
   }
   if (body.method === "ping") {
     return ok({});
@@ -215,7 +215,12 @@ export async function claimPendingQuery(db, deviceId) {
     "SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 1"
   ).bind(deviceId, nowIso).first();
   if (!row) return { query: null };
-  if (!(await remotePolicy(db,deviceId)).includes(row.tool_name)){await db.prepare("UPDATE remote_queries SET status = 'cancelled' WHERE id=? AND status='pending'").bind(row.id).run();return {query:null}}
+  if (!(await remotePolicy(db, deviceId)).includes(row.tool_name)) {
+    await db.prepare(
+      "UPDATE remote_queries SET status = 'cancelled', params_json = '{}', result_json = NULL WHERE id = ? AND status = 'pending'"
+    ).bind(row.id).run();
+    return { query: null };
+  }
   const claim = await db.prepare(
     "UPDATE remote_queries SET status = 'claimed', claimed_at = ? WHERE id = ? AND status = 'pending' AND expires_at > ?"
   ).bind(nowIso, row.id, new Date().toISOString()).run();

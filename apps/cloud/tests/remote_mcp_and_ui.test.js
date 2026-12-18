@@ -187,6 +187,21 @@ test("remote MCP supports initialize, tools/list, submit, device claim/complete,
   const init = await mcpCall({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
   assert.equal(init.result.protocolVersion, "2025-03-26");
 
+  const notifRes = await worker.fetch(new Request("https://example.test/mcp", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + adminToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+  }), env);
+  assert.equal(notifRes.status, 202);
+  assert.equal(await notifRes.text(), "");
+
+  const getMcpRes = await worker.fetch(new Request("https://example.test/mcp", {
+    method: "GET",
+    headers: { Authorization: "Bearer " + adminToken },
+  }), env);
+  assert.equal(getMcpRes.status, 405);
+  assert.equal(getMcpRes.headers.get("Allow"), "POST, OPTIONS");
+
   const list = await mcpCall({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
   assert.ok(list.result.tools.some((t) => t.name === "memory_submit_query"));
 
@@ -396,6 +411,20 @@ test("MCP_API_TOKEN is isolated from ADMIN_API_TOKEN when configured", async () 
     headers: { Authorization: "Bearer " + mcpToken },
   }), env);
   assert.equal(adminWithMcpToken.status, 401);
+
+  const adminMcpWithAdminToken = await worker.fetch(new Request("https://example.test/v1/admin/mcp", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + adminToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "ping" }),
+  }), env);
+  assert.equal(adminMcpWithAdminToken.status, 200);
+
+  const adminMcpWithMcpToken = await worker.fetch(new Request("https://example.test/v1/admin/mcp", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + mcpToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "ping" }),
+  }), env);
+  assert.equal(adminMcpWithMcpToken.status, 401);
 });
 
 test("remote query params and results are scrubbed after read and purged by scheduled handler", async () => {

@@ -438,13 +438,26 @@ export async function handleRequest(request, env) {
       });
     }
     if ((path==="/v1/admin/query-policy" && ["GET","POST"].includes(method)) || (path==="/v1/devices/me/query-policy" && method==="GET")) return await policyRoute(request,env,requestId);
-    if (method === "POST" && path === "/mcp") {
+    if (path === "/mcp" && method !== "POST") {
       await requireMcpAuth(request, env);
+      const headers = responseHeaders(request, env, requestId);
+      delete headers["Content-Type"];
+      headers["Allow"] = "POST, OPTIONS";
+      return new Response(null, { status: 405, headers });
+    }
+    if (method === "POST" && (path === "/mcp" || path === "/v1/admin/mcp")) {
+      if (path === "/v1/admin/mcp") {
+        await requireAdmin(request, env);
+      } else {
+        await requireMcpAuth(request, env);
+      }
       const db = dbFor(env);
       const body = await readJson(request);
       const res = await handleMcpRpc(db, body, audit);
-      if (res.status === 204) {
-        return new Response(null, { status: 204, headers: responseHeaders(request, env, requestId) });
+      if (res.status === 202) {
+        const headers = responseHeaders(request, env, requestId);
+        delete headers["Content-Type"];
+        return new Response(null, { status: 202, headers });
       }
       return new Response(JSON.stringify(res.payload), {
         status: res.status,

@@ -26,6 +26,7 @@ _REDACTED_ENV_KEYS = frozenset({
     "WECHAT_MEMORY_MCP_TOKEN",
     "ADMIN_API_TOKEN",
     "ADMIN_TOKEN",
+    "MCP_API_TOKEN",
     "MCP_TOKEN",
 })
 

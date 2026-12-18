@@ -110,8 +110,8 @@ Updates use optimistic revision checks. A one-time run request is not duplicated
 
 ## Remote MCP query relay
 
-- `POST /mcp`: JSON-RPC 2.0 endpoint (`initialize`, `tools/list`, `tools/call`) for `memory_list_devices`, `memory_sync_overview`, `memory_submit_query`, `memory_get_query_result`, and `memory_cancel_query`.
-- Authentication: uses dedicated `MCP_API_TOKEN` when configured (strictly separated from `ADMIN_API_TOKEN`); falls back to `ADMIN_API_TOKEN` only when `MCP_API_TOKEN` is unset.
+- `POST /mcp`: JSON-RPC 2.0 Streamable HTTP endpoint (`initialize`, `notifications/initialized` -> `202 Accepted`, `tools/list`, `tools/call`) for `memory_list_devices`, `memory_sync_overview`, `memory_submit_query`, `memory_get_query_result`, and `memory_cancel_query`. Non-POST methods return `405 Method Not Allowed`.
+- Authentication: `POST /mcp` uses dedicated `MCP_API_TOKEN` when configured (strictly separated from `ADMIN_API_TOKEN`); falls back to `ADMIN_API_TOKEN` only when `MCP_API_TOKEN` is unset. The management web console uses `POST /v1/admin/mcp` with `ADMIN_API_TOKEN`.
 - Device relay endpoints (require device token): `POST /v1/devices/me/queries/claim` and `POST /v1/devices/me/queries/{queryId}/complete` (result capped at 7 KiB within the 8 KiB JSON request limit).
 
 ## Data boundary

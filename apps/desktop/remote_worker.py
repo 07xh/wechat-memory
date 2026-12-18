@@ -22,10 +22,9 @@ from connect import start
 from group_queries import stats
 from local_client import LocalClient, ProviderError
 from messages import browse, timeline
-from resources import resources
 
 MAX_RESULT_BYTES = 7 * 1024
-ALLOWED_TOOLS = frozenset({"group_stats", "recent_messages", "search_messages", "list_resources"})
+ALLOWED_TOOLS = frozenset({"group_stats", "recent_messages", "search_messages"})
 _QID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -126,9 +125,6 @@ def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -
             rows, _ = browse(client, chat_id, begin, end, query=keyword)
             items = [{"ts": ts, "type": kind, "sender": sender, "text": text[:200]} for ts, _, kind, sender, text in rows[:15]]
             return _trim_result({"group": alias, "count": len(rows), "items": items})
-        if tool == "list_resources":
-            res = resources(client, chat_id, begin, end, "resources", None, None, 0)
-            return _trim_result({"group": alias, "total": res["total"], "items": res["items"][:20]})
         raise ValueError("unsupported_tool")
 
 
