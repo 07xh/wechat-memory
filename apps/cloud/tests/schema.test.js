@@ -26,9 +26,9 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
       batch: statements => Promise.all(statements.map(s => s.run())),
     },
   };
-  async function post(path, body, token = env.ADMIN_API_TOKEN) {
+  async function post(path, body, token = env.ADMIN_API_TOKEN, method = "POST") {
     const res = await handleRequest(new Request(origin + path, {
-      method: "POST", body: JSON.stringify(body),
+      method, body: JSON.stringify(body),
       headers: { Origin: origin, Authorization: "Bearer " + token, "Content-Type": "application/json" },
     }), env);
     const data = await res.json();
@@ -45,6 +45,12 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   const { pairingCode } = await post("/v1/admin/pairing-codes", {});
   const { device, deviceToken } = await post("/v1/devices/pair", { pairingCode, deviceName: "demo" });
   assert.deepEqual((await call("memory_sync_overview")).runs, []);
+  const runs = "/v1/devices/me/sync-runs";
+  const { syncRun } = await post(runs, { clientVersion: "desktop-dev" }, deviceToken);
+  await post(runs + "/" + syncRun.id, { status: "failed", errorCode: "local_partial" }, deviceToken, "PATCH");
+  const [latest] = (await call("memory_sync_overview")).runs;
+  assert.equal(latest.error_code, "local_partial");
+  assert.equal(latest.client_version, "desktop-dev");
   const submit = () => call("memory_submit_query", {
     device_id: device.id, group_alias: "demo-group", tool: "group_stats",
   });

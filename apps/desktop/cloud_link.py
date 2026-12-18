@@ -1,0 +1,118 @@
+"""Opt-in development bridge. Never include message data in sync reports."""
+import json
+import os
+from pathlib import Path
+import threading
+from uuid import UUID
+
+from remote_worker import _http_json, poll_once
+
+BASE = "https://wechat-cloud-dev.3267597860.workers.dev"
+RUNS = BASE + "/v1/devices/me/sync-runs"
+TOOLS = {"group_stats", "recent_messages", "search_messages", "list_resources"}
+
+
+def settings(path):
+    path = Path(path)
+    side = path.with_suffix(path.suffix + ".cloud.json")
+    try:
+        if side.is_symlink():
+            return {}
+        options = json.loads(side.read_text(encoding="utf-8-sig"))
+        return options if isinstance(options, dict) else {}
+    except (ValueError, OSError):
+        return {}
+
+
+def token():
+    return os.environ.get("WECHAT_CLOUD_DEVICE_TOKEN", "").strip()
+
+
+class SyncReport:
+    def __init__(self, path):
+        self.path = path
+        self.url = self.key = None
+        self.state = None
+
+    def begin(self):
+        if settings(self.path).get("reportSync") is not True:
+            return
+        self.key = token()
+        self.state = "missing_token" if not self.key else "unavailable"
+        if not self.key:
+            return
+        try:
+            response = _http_json(RUNS, self.key, {"clientVersion": "desktop-dev"}, timeout=4)
+            self.url = RUNS + "/" + str(UUID(response["syncRun"]["id"]))
+        except Exception:
+            # Reporting must never interrupt local scheduling.
+            return
+
+    def finish(self, outcome):
+        if not self.url:
+            return
+        body = {"status": "success"}
+        if outcome in ("partial", "failed", "error"):
+            body = {"status": "failed", "errorCode": "local_" + outcome}
+        try:
+            response = _http_json(self.url, self.key, body, timeout=4, method="PATCH")
+            if response.get("ok") is True:
+                self.state = "reported"
+        except Exception:
+            return
+
+
+def scope(path):
+    options = settings(path)
+    if options.get("remoteQueries") is not True:
+        return None
+    groups = options.get("groups")
+    tools = options.get("tools")
+    if not isinstance(groups, dict) or not groups or not isinstance(tools, list) or not tools:
+        return None
+    if not all(isinstance(tool, str) and tool in TOOLS for tool in tools):
+        return None
+    try:
+        config = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        if not all(alias and isinstance(chat, str) and chat.endswith("@chatroom")
+                   and config["groups"][alias] == chat for alias, chat in groups.items()):
+            return None
+        return {"groups": groups, "reader": config["reader"], "remoteTools": tools}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def start_remote(path, notify):
+    stop = threading.Event()
+    if settings(path).get("remoteQueries") is not True:
+        return stop
+    config = scope(path)
+    key = token()
+    if not config or not key:
+        notify("远程查询未启动，请检查设备令牌、群授权和工具列表。")
+        return stop
+
+    def active():
+        return not stop.is_set() and scope(path) == config and key == token()
+
+    def consume():
+        delay = 5
+        last = None
+        while active():
+            try:
+                result = poll_once(BASE, key, config, timeout=8, active=active)
+                status = result.get("status", "idle")
+                delay = 5
+            except Exception:
+                status = "offline"
+                delay = min(120, delay * 2)
+            if status != last and not stop.is_set():
+                notify("远程查询：" + status)
+                last = status
+            if stop.wait(delay):
+                return
+        if not stop.is_set():
+            notify("远程授权或读取配置已变更，轮询已停止。")
+
+    threading.Thread(target=consume, name="remote-queries", daemon=True).start()
+    return stop

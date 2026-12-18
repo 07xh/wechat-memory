@@ -1,6 +1,6 @@
 # 微信记忆 · WeChat Memory
 
-独立单仓，Windows 本地业务与 Cloudflare 控制面分开运行。当前是离线开发版。
+独立单仓，Windows 本地业务与 Cloudflare 控制面分开运行。当前为开发版，云端连接默认关闭。
 
 ## 本地验证
 
@@ -17,9 +17,25 @@ npm test
 - apps/cloud 从 [wechat-cloud](https://github.com/07xh/wechat-cloud/tree/b4df561d2217e56d8d14771ef5cc93b0b2ca9b05) 迁入 Worker、数据库迁移、测试和接口说明。未带入部署绑定。不要对已有 D1 重放迁移。
 - upstream.lock 只记录上游接口参考版本。没有安装或启动真实读取服务。
 
-## 接入顺序
+## 桌面端连接开发环境
 
-先验证稳定消息身份、引用关联和旧任务去重，再接入只读对账。迁移期间旧系统是唯一任务写入端。历史查询不得推进同步游标。远程查询默认关闭，控制面只处理设备、策略及运行元数据。管理网页、真实滴答同步及远程 MCP 尚未接入。
+本地读取需要已配置并授权的上游服务。迁移期间保留旧系统作为唯一写入端，新版使用 `sync_preview` 对账。定时任务可在主配置中设置 `"transcribeVoice": true` 请求上游转写，语音候选进入人工复核。修改主配置会重新计算扫描范围。
+
+状态上报与远程查询分别启用。桌面应用或计划任务进程需要通过环境变量 `WECHAT_CLOUD_DEVICE_TOKEN` 获取配对后的设备令牌。不要将令牌写入仓库。开发版只连接 `https://wechat-cloud-dev.3267597860.workers.dev`。主配置为 `local.json` 时，在同目录建立 `local.json.cloud.json`，内容示例如下。
+
+```json
+{
+  "reportSync": true,
+  "remoteQueries": false,
+  "groups": {"demo": "demo@chatroom"},
+  "tools": ["group_stats"]
+}
+```
+
+- 状态上报只发送客户端版本、运行状态和固定错误码。静默时段、缓存命中和查看历史不触发上报。部分群失败记为 `local_partial`。网络失败时保留本地结果，结束回执丢失可能使云端记录停留在运行中。
+- 启用远程查询前核对群代号和群 ID 与主配置一致，将 `remoteQueries` 设为 true 后重新加载配置。工作台打开期间轮询，设备请求会更新最近联系时间。切换配置或关闭窗口会停止后续轮询。移除授权后已领取的请求可能等到过期。
+- `group_stats` 只回传总数和类型分布。按需增加 `search_messages`、`recent_messages` 或 `list_resources` 会回传相应消息片段或资源名称。云端会保存查询参数及结果，查询超时不代表删除数据。要求数据完全留在本机时请保持两个开关关闭。
+- 独立命令行 `remote_worker.py` 使用独立参数，不读取上述桌面授权文件。不要与工作台并行启动。
 
 ## 离线对账
 
@@ -37,7 +53,7 @@ python apps/desktop/audit.py apps/desktop/example.json --allow demo
 
 local_client.py 对接受信任的本地标准输入输出进程，使用 MCP 2025-03-26。仅请求明确授权群的消息页，禁用媒体和语音转写。服务与客户端需使用同一时区。响应错位或超时会结束进程，需要上层新建会话。总数校验无法检测总数不变的内容替换，不能作为正式同步游标保证。
 
-batch.check_groups 按输入顺序返回本地统计，全成功、部分成功、全失败分别对应 exit_code 0、2、1。尚未接入计划任务或云端回执。远端查询及任务写入仍关闭。
+batch.check_groups 按输入顺序返回本地统计，全成功、部分成功、全失败分别对应 exit_code 0、2、1。计划任务通过 scheduled.py 调用，远程查询及任务写入默认关闭。
 
 ## 多群快照批量对账（Windows PowerShell）
 

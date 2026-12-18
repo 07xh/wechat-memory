@@ -25,7 +25,12 @@ from resources import resources
 MAX_RESULT_BYTES = 7 * 1024
 
 
-def _http_json(url: str, token: str, payload: dict | None = None, timeout: int = 20) -> dict:
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _http_json(url: str, token: str, payload: dict | None = None, timeout: int = 20, *, method="POST") -> dict:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else b"{}"
     req = urllib.request.Request(
         url,
@@ -35,9 +40,9 @@ def _http_json(url: str, token: str, payload: dict | None = None, timeout: int =
             "Content-Type": "application/json",
             "User-Agent": "WeChatMemory-RemoteWorker/0.4",
         },
-        method="POST",
+        method=method,
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as resp:
         raw = resp.read(256 * 1024)
         return json.loads(raw.decode("utf-8"))
 
@@ -72,7 +77,9 @@ def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -
 
     with LocalClient(start(config["reader"]), {chat_id}, 60) as client:
         if tool == "group_stats":
-            return _trim_result(stats(client, chat_id, begin, end))
+            summary = stats(client, chat_id, begin, end)
+            summary.pop("活跃发送人参考", None)
+            return _trim_result(summary)
         if tool == "recent_messages":
             tl = timeline(client, chat_id, begin, end, 0)
             return _trim_result({"group": alias, "count": len(tl["消息"]), "items": tl["消息"][-15:]})
@@ -88,15 +95,21 @@ def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -
         raise ValueError("unsupported_tool")
 
 
-def poll_once(base_url: str, device_token: str, config: dict, *, now: int | None = None, timeout: int = 20) -> dict:
+def poll_once(base_url: str, device_token: str, config: dict, *, now: int | None = None, timeout: int = 20, active=lambda: True) -> dict:
     base = base_url.rstrip("/")
     claimed = _http_json(f"{base}/v1/devices/me/queries/claim", device_token, {}, timeout=timeout)
     query = claimed.get("query")
     if not query:
         return {"claimed": False}
+    if not active():
+        return {"claimed": True, "status": "stopped"}
     qid = query["id"]
     try:
+        if "remoteTools" in config and query.get("tool") not in config["remoteTools"]:
+            raise ValueError("tool_not_authorized")
         result = execute_remote_query(config, query, now=now)
+        if not active():
+            return {"claimed": True, "status": "stopped"}
         comp = _http_json(
             f"{base}/v1/devices/me/queries/{qid}/complete",
             device_token,
@@ -105,6 +118,8 @@ def poll_once(base_url: str, device_token: str, config: dict, *, now: int | None
         )
         return {"claimed": True, "query_id": qid, "status": "completed" if comp.get("ok") is True and comp.get("status") == "completed" else "rejected"}
     except PermissionError:
+        if not active():
+            return {"claimed": True, "status": "stopped"}
         _http_json(
             f"{base}/v1/devices/me/queries/{qid}/complete",
             device_token,
@@ -114,6 +129,8 @@ def poll_once(base_url: str, device_token: str, config: dict, *, now: int | None
         return {"claimed": True, "query_id": qid, "status": "failed", "error": "group_not_authorized"}
     except (ValueError, ProviderError, OSError, KeyError) as exc:
         code = type(exc).__name__[:64]
+        if not active():
+            return {"claimed": True, "status": "stopped"}
         _http_json(
             f"{base}/v1/devices/me/queries/{qid}/complete",
             device_token,

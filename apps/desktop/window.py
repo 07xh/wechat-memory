@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from background import events_path
+from cloud_link import start_remote
 from setup_ui import editor
 from reader_ui import open_reader
 
@@ -80,6 +81,7 @@ class Console:
         self.log = ScrolledText(body, wrap="word", bg="#102433", fg="#dceaf1", padx=14, pady=12,
                                 font=("Microsoft YaHei UI", 10), state="disabled", relief="flat")
         self.log.pack(fill="both", expand=True)
+        self.remote_stop = threading.Event()
         self.refresh()
         self.poll()
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -88,6 +90,7 @@ class Console:
         if self.busy:
             messagebox.showinfo("运行中", "请等待本次只读操作完成后再关闭。")
         else:
+            self.remote_stop.set()
             self.root.destroy()
 
     def clear(self):
@@ -133,6 +136,7 @@ class Console:
             self.refresh()
 
     def refresh(self):
+        self.remote_stop.set()
         self.more = None
         self.page = None
         self.name.set(self.config.name)
@@ -143,6 +147,7 @@ class Console:
             names = list(data["groups"])
             self.group["values"] = names
             self.group.current(0)
+            self.remote_stop = start_remote(self.config, self.bus.put)
             self.write("已加载群代号。请仅使用本人维护的配置，配置可启动本机程序。")
         except Exception:
             self.write("未加载有效配置。可先运行演示，无需登录。")

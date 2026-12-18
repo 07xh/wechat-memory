@@ -17,7 +17,21 @@ SLOT = 900
 
 
 def run(path, now, runner=execute, status=False):
+    from cloud_link import SyncReport
     path = Path(path).resolve(strict=True)
+    cloud = SyncReport(path)
+    outcome = "error"
+    try:
+        report, code = _run(path, now, runner, status, cloud)
+        outcome = report.get("status")
+    finally:
+        cloud.finish(outcome)
+    if cloud.state:
+        report["cloud"] = cloud.state
+    return report, code
+
+
+def _run(path, now, runner, status, cloud):
     raw = path.read_bytes()
     config = json.loads(raw.decode("utf-8-sig"))
     groups = config["groups"]
@@ -68,9 +82,11 @@ def run(path, now, runner=execute, status=False):
         if cmd_name == "audit" and not config.get("ticktick") and not config.get("didaTokenFile") and not config.get("useExistingDidaDpapi"):
             cmd_name = "preview"
         allow_write = sync_mode == "sync_live" and config.get("confirmProductionWrite") is True
+        if jobs:
+            cloud.begin()
         for (end, hours), indexes in jobs.items():
             subset = {names[i]: groups[names[i]] for i in indexes}
-            args = SimpleNamespace(command=cmd_name, end=end, hours=hours, voice=False, write=allow_write)
+            args = SimpleNamespace(command=cmd_name, end=end, hours=hours, voice=config.get("transcribeVoice") is True, write=allow_write)
             try:
                 report, exit_code = runner(dict(config, groups=subset), args)
                 results = report["groups"]
