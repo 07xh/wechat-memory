@@ -1052,6 +1052,9 @@ function selectRow(idx) {
 document.getElementById('kw-input').addEventListener('keydown', e => { if (e.key === 'Enter') runCmd('search'); });
 document.getElementById('rd-kw').addEventListener('keydown', e => { if (e.key === 'Enter') readerRun('read'); });
 setInterval(() => api('/api/heartbeat', {}).catch(() => {}), 5000);
+window.addEventListener('pagehide', () => {
+  try { navigator.sendBeacon('/api/close?tok=' + encodeURIComponent(TOK)); } catch {}
+});
 poll();
 </script>
 </body>
@@ -1117,6 +1120,12 @@ def make_handler(studio, token):
             self._send(404, b'{"ok":false,"error":"not_found"}')
 
         def do_POST(self):
+            if self.path.startswith("/api/close"):
+                qtok = self.path.split("tok=", 1)[1].split("&", 1)[0] if "tok=" in self.path else ""
+                if qtok and hmac.compare_digest(qtok, token):
+                    studio.stop_event.set()
+                    return self._send(200, b'{"ok":true}')
+                return self._send(401, b'{"ok":false}')
             if not self._authed():
                 return self._send(401, b'{"ok":false,"error":"unauthorized"}')
             studio.last_heartbeat = time.monotonic()
@@ -1159,41 +1168,32 @@ def launch_studio(config_path=None):
     thread.start()
 
     browser = _find_chromium()
-    proc = None
-    profile_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "WeChatMemory" / "studio-profile"
-    profile_dir.mkdir(parents=True, exist_ok=True)
     try:
         if browser:
-            proc = subprocess.Popen(
+            subprocess.Popen(
                 [
                     browser,
                     f"--app={url}",
                     "--window-size=1240,780",
-                    f"--user-data-dir={profile_dir}",
-                    "--no-first-run",
-                    "--no-default-browser-check",
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            # Wait for browser app window or heartbeat timeout after initial connect
             started = time.monotonic()
             connected = False
-            while True:
-                time.sleep(1.0)
+            while not studio.stop_event.is_set():
+                time.sleep(0.5)
                 if studio.last_heartbeat > started + 0.5:
                     connected = True
-                if proc.poll() is not None and connected and (time.monotonic() - studio.last_heartbeat > 4.0):
-                    break
                 if connected and (time.monotonic() - studio.last_heartbeat > 18.0):
                     break
-                if not connected and (time.monotonic() - started > 60.0):
+                if not connected and (time.monotonic() - started > 45.0):
                     break
         else:
             webbrowser.open(url)
-            while time.monotonic() - studio.last_heartbeat < 30.0:
-                time.sleep(2.0)
+            while not studio.stop_event.is_set() and (time.monotonic() - studio.last_heartbeat < 30.0):
+                time.sleep(1.0)
     finally:
         studio.close()
         server.shutdown()
