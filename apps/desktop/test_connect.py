@@ -41,6 +41,7 @@ class ConnectionTests(unittest.TestCase):
         group = output["groups"][0]
         self.assertEqual(group["counts"]["messages"], 301)
         self.assertEqual(group["matched"], 1)
+        self.assertEqual(group["reviewReasons"], {"title_match": 1})
         self.assertNotIn("counts", output["summary"])
         self.assertNotIn("demo@chatroom", str(output))
 

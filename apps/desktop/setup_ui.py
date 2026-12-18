@@ -46,11 +46,39 @@ def config_from(values):
     return result
 
 
+def diagnose_http(config):
+    from dida_client import DidaHttpClient, load_dida_token
+    try:
+        token = load_dida_token(config)
+        if not token:
+            if config.get("didaTokenFile") or config.get("useExistingDidaDpapi") is True:
+                print("滴答：已配置直连，未能读取凭据", flush=True)
+                return False
+            print("滴答：未配置，可使用消息预览与搜索", flush=True)
+            return True
+        tools = DidaHttpClient(token, timeout=12).initialize()
+        if not TaskReader.required.issubset(tools):
+            print("滴答：HTTP 握手成功，缺少只读对账工具", flush=True)
+            return False
+        projects = config.get("projects")
+        if not isinstance(projects, list) or not projects or not all(
+                isinstance(item, str) and item.strip() for item in projects):
+            print("滴答：HTTP 握手成功，需配置项目 ID 才能对账", flush=True)
+            return False
+        print("滴答：HTTP 握手成功，只读对账工具齐全，未读取任务", flush=True)
+        return True
+    except Exception:
+        # Never include credential paths, response bodies or tokens in the UI.
+        print("滴答：直连检查失败，请检查凭据、网络及服务响应", flush=True)
+        return False
+
+
 def diagnose(config):
     failed = False
     for key, label, cls in (("reader","微信读取",LocalClient), ("ticktick","滴答",TaskReader)):
         if key == "ticktick" and not config.get(key):
-            print("滴答：未配置，可使用消息预览与搜索", flush=True)
+            if not diagnose_http(config):
+                failed = True
             continue
         try:
             with cls(start(config[key]), set(), 12) as client:

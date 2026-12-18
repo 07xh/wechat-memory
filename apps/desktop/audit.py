@@ -84,14 +84,22 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
             continue
         key = normalize_task_subject(candidate["title"])
         matches = index.get(key, set())
-        review = (candidate["action"] != "create" or candidate.get("manualReview")
-                  or not key or matches or row.get("quoted") or kind in ("file", "link", "merged_forward", "forward", "voice"))
+        # One primary reason per candidate so totals reconcile with review counts.
+        reason = next((label for condition, label in (
+            (len(matches) > 1, "multiple_matches"),
+            (matches, "title_match"),
+            (row.get("quoted"), "quoted"),
+            (kind in ("file", "link", "merged_forward", "forward", "voice"), "media_or_link"),
+            (candidate["action"] != "create", "non_create"),
+            (not key, "empty_subject"),
+            (candidate.get("manualReview"), "manual_rule"),
+        ) if condition), None)
         evidence = json.dumps([chat, row["timestamp"], row["local_id"], text, quote],
                               ensure_ascii=True, separators=(",", ":"))
         fingerprint = hashlib.sha256(evidence.encode()).hexdigest()
         output.append({"source": fingerprint, "sent": row["timestamp"], "chat_id": chat, "local_id": row["local_id"]} |
                       {k: candidate[k] for k in ("title", "kind", "action", "deadline")} |
-                      {"matches": len(matches), "status": "review" if review else "preview"})
+                      {"matches": len(matches), "status": "review" if reason else "preview", "reviewReason": reason})
     return output
 
 

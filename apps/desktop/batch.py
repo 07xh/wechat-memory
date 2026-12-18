@@ -1,4 +1,5 @@
 """Local status only. Never report message bodies or identifiers to the cloud."""
+from collections import Counter
 from local_client import ProviderError
 
 
@@ -20,9 +21,10 @@ def check_groups(client, groups, start, end, tasks):
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError):
             result.append({"status": "read_error"})
         else:
+            reasons = Counter(x["reviewReason"] for x in candidates if x["status"] == "review")
             result.append({"status": "ok", "candidates": len(candidates),
                            "counts": counts, "matched": sum(bool(x.get("matches")) for x in candidates),
-                           "review": sum(x["status"] == "review" for x in candidates)})
+                           "review": sum(reasons.values()), "reviewReasons": dict(reasons)})
     good = sum(r["status"] == "ok" for r in result)
     status = "ok" if good == len(result) else "partial" if good else "failed"
     return {"status": status, "groups": result, "exit_code": {"ok": 0, "partial": 2, "failed": 1}[status]}
