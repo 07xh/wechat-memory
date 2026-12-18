@@ -20,7 +20,7 @@ export function mcpToolDefinitions() {
     },
     {
       name: "memory_sync_overview",
-      description: "Get recent auto-sync runs, failure reasons, and aggregate counts (no chat bodies).",
+      description: "Get recent auto-sync runs, failure reasons, and client versions (no chat bodies).",
       annotations: ro,
       inputSchema: {
         type: "object",
@@ -113,7 +113,7 @@ export async function handleMcpRpc(db, body, auditFn) {
     } else if (name === "memory_sync_overview") {
       const limit = Math.min(50, Math.max(1, Number(args.limit || 10)));
       const { results } = await db.prepare(
-        "SELECT id, device_id, status, started_at, finished_at, groups_count, messages_count, tasks_created, error_code FROM sync_runs ORDER BY started_at DESC LIMIT ?"
+        "SELECT id, device_id, status, started_at, finished_at, client_version, error_code FROM sync_runs ORDER BY started_at DESC LIMIT ?"
       ).bind(limit).all();
       data = { runs: results || [] };
     } else if (name === "memory_submit_query") {
@@ -139,8 +139,8 @@ export async function handleMcpRpc(db, body, auditFn) {
       await db.prepare(
         "INSERT INTO remote_queries (id, device_id, tool_name, params_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, 'pending', ?, ?)"
       ).bind(qid, deviceId, args.tool, JSON.stringify(params), nowIso, expiresAt).run();
-      await auditFn(db, "mcp", "remote_client", "remote_query.submitted", "query", qid, {
-        deviceId, tool: args.tool, groupAlias,
+      await auditFn(db, "admin", "remote_client", "remote_query.submitted", "query", qid, {
+        deviceId, tool: args.tool,
       });
       data = { query_id: qid, status: "pending", expires_at: expiresAt };
     } else if (name === "memory_get_query_result") {
@@ -167,7 +167,7 @@ export async function handleMcpRpc(db, body, auditFn) {
         "UPDATE remote_queries SET status = 'cancelled', completed_at = ? WHERE id = ? AND status IN ('pending', 'claimed')"
       ).bind(nowIso, qid).run();
       const cancelled = (res?.meta?.changes ?? 0) === 1;
-      await auditFn(db, "mcp", "remote_client", "remote_query.cancelled", "query", qid, { cancelled });
+      await auditFn(db, "admin", "remote_client", "remote_query.cancelled", "query", qid, { cancelled });
       data = { query_id: qid, cancelled };
     } else {
       throw new Error(`Unknown tool: ${name}`);

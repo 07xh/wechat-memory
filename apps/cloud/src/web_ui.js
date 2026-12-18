@@ -43,7 +43,7 @@ export function renderManagementHtml() {
 <header>
   <div>
     <h1>微信记忆 · 管理控制台</h1>
-    <div class="muted">本机优先只读记忆 · 云端仅存设备与调度元数据</div>
+    <div class="muted">本机优先只读记忆 · 云端保存设备、同步记录、远程查询参数和返回结果</div>
   </div>
   <div class="row">
     <input id="token" type="password" placeholder="管理员令牌（仅保存在当前会话）" style="min-width:220px">
@@ -53,7 +53,7 @@ export function renderManagementHtml() {
 </header>
 <main>
   <section class="grid">
-    <div class="card"><div class="muted">在线设备</div><div id="kpi-devices" class="kpi">-</div></div>
+    <div class="card"><div class="muted">未吊销设备</div><div id="kpi-devices" class="kpi">-</div></div>
     <div class="card"><div class="muted">近期同步次数</div><div id="kpi-runs" class="kpi">-</div></div>
     <div class="card"><div class="muted">失败/需重试</div><div id="kpi-failed" class="kpi">-</div></div>
     <div class="card"><div class="muted">审计事件</div><div id="kpi-audit" class="kpi">-</div></div>
@@ -68,7 +68,7 @@ export function renderManagementHtml() {
   </section>
   <section class="card">
     <strong>同步监控与失败记录</strong>
-    <table><thead><tr><th>时间</th><th>设备</th><th>状态</th><th>群数</th><th>消息</th><th>任务</th><th>错误码</th></tr></thead><tbody id="runs-body"></tbody></table>
+    <table><thead><tr><th>时间</th><th>设备</th><th>状态</th><th>客户端版本</th><th>错误码</th></tr></thead><tbody id="runs-body"></tbody></table>
   </section>
   <section class="card">
     <strong>操作审计记录</strong>
@@ -95,7 +95,7 @@ async function connect() {
   try {
     const [devs, runs, audits] = await Promise.all([api('/v1/admin/devices'), api('/v1/admin/sync-runs'), api('/v1/admin/audit')]);
     const active = (devs.devices || []).filter(d => !d.revoked_at);
-    const runList = runs.runs || [];
+    const runList = runs.syncRuns || [];
     const failed = runList.filter(r => r.status === 'failed');
     document.getElementById('kpi-devices').textContent = active.length;
     document.getElementById('kpi-runs').textContent = runList.length;
@@ -105,8 +105,8 @@ async function connect() {
       '<tr><td><code>' + esc(d.id) + '</code></td><td>' + esc(d.name) + '</td><td>' + esc(d.last_seen_at || '-') + '</td><td><span class="badge ' + (d.revoked_at ? 'err' : 'ok') + '">' + (d.revoked_at ? '已吊销' : '正常') + '</span></td></tr>'
     ).join('') || '<tr><td colspan="4" class="muted">暂无设备</td></tr>';
     document.getElementById('runs-body').innerHTML = runList.slice(0, 20).map(r =>
-      '<tr><td>' + esc(r.started_at) + '</td><td><code>' + esc(r.device_id) + '</code></td><td>' + esc(r.status) + '</td><td>' + esc(r.groups_count ?? '-') + '</td><td>' + esc(r.messages_count ?? '-') + '</td><td>' + esc(r.tasks_created ?? '-') + '</td><td class="err">' + esc(r.error_code || '') + '</td></tr>'
-    ).join('') || '<tr><td colspan="7" class="muted">暂无同步记录</td></tr>';
+      '<tr><td>' + esc(r.started_at) + '</td><td><code>' + esc(r.device_id) + '</code></td><td>' + esc(r.status) + '</td><td>' + esc(r.client_version ?? '-') + '</td><td class="err">' + esc(r.error_code || '') + '</td></tr>'
+    ).join('') || '<tr><td colspan="5" class="muted">暂无同步记录</td></tr>';
     document.getElementById('audit-body').innerHTML = (audits.events || []).slice(0, 20).map(e =>
       '<tr><td>' + esc(e.created_at) + '</td><td>' + esc(e.actor_type) + '</td><td>' + esc(e.action) + '</td><td><code>' + esc(e.target_id) + '</code></td></tr>'
     ).join('') || '<tr><td colspan="4" class="muted">暂无审计记录</td></tr>';
