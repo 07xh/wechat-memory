@@ -125,11 +125,13 @@ def check_runtime_dependencies(python_exe: Path | None = None) -> dict[str, bool
         "print(json.dumps({k: importlib.util.find_spec(v) is not None for k, v in mods.items()}))"
     )
     try:
+        from connect import sanitized_env
         proc = subprocess.run(
             [str(py), "-c", probe],
             capture_output=True,
             text=True,
             timeout=10,
+            env=sanitized_env(),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         if proc.returncode == 0 and proc.stdout.strip():
@@ -141,12 +143,14 @@ def check_runtime_dependencies(python_exe: Path | None = None) -> dict[str, bool
 
 def probe_upstream_status(cmd: list[str], timeout: int = 20) -> dict:
     """Start upstream MCP server silently, verify handshake + tools + wechat_status, then stop."""
+    from connect import sanitized_env
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         shell=False,
+        env=sanitized_env(),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     try:

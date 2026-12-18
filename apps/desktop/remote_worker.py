@@ -11,9 +11,11 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from connect import start
@@ -23,6 +25,24 @@ from messages import browse, timeline
 from resources import resources
 
 MAX_RESULT_BYTES = 7 * 1024
+ALLOWED_TOOLS = frozenset({"group_stats", "recent_messages", "search_messages", "list_resources"})
+_QID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def validate_cloud_url(url: str) -> str:
+    """Validate cloud worker URL: require HTTPS, allowing HTTP only for local loopback tests."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("invalid_cloud_url")
+    cleaned = url.strip().rstrip("/")
+    parsed = urllib.parse.urlsplit(cleaned)
+    if parsed.scheme not in ("https", "http") or not parsed.hostname:
+        raise ValueError("invalid_cloud_url")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("invalid_cloud_url")
+    if parsed.scheme == "http" and parsed.hostname.lower() not in _LOOPBACK_HOSTS:
+        raise ValueError("cloud_url_must_use_https")
+    return cleaned
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,14 +83,31 @@ def _trim_result(result: dict) -> dict:
 
 def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -> dict:
     """Execute one bounded read-only query against locally authorized groups only."""
+    if not isinstance(config, dict) or not isinstance(query, dict):
+        raise ValueError("invalid_query")
     groups = config.get("groups") or {}
-    params = query.get("params") or {}
+    if not isinstance(groups, dict):
+        raise ValueError("invalid_groups")
+    raw_params = query.get("params")
+    if raw_params is None:
+        params = {}
+    elif isinstance(raw_params, dict):
+        params = raw_params
+    else:
+        raise ValueError("invalid_params")
     alias = str(params.get("group_alias") or "").strip()
     if alias not in groups:
         raise PermissionError("group_not_authorized")
     chat_id = groups[alias]
     tool = str(query.get("tool") or "")
-    hours = min(168, max(1, int(params.get("hours") or 24)))
+    raw_hours = params.get("hours", 24)
+    if raw_hours is None:
+        raw_hours = 24
+    if isinstance(raw_hours, bool) or not isinstance(raw_hours, (int, float)):
+        raise ValueError("invalid_hours")
+    if isinstance(raw_hours, float) and (raw_hours != raw_hours or raw_hours in (float("inf"), float("-inf"))):
+        raise ValueError("invalid_hours")
+    hours = min(168, max(1, int(raw_hours)))
     end = int(time.time()) if now is None else int(now)
     begin = end - hours * 3600
     keyword = str(params.get("keyword") or "").strip()[:128]
@@ -96,43 +133,55 @@ def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -
 
 
 def poll_once(base_url: str, device_token: str, config: dict, *, now: int | None = None, timeout: int = 20, active=lambda: True) -> dict:
-    base = base_url.rstrip("/")
+    base = validate_cloud_url(base_url)
     claimed = _http_json(f"{base}/v1/devices/me/queries/claim", device_token, {}, timeout=timeout)
+    if not isinstance(claimed, dict):
+        return {"claimed": False}
     query = claimed.get("query")
     if not query:
         return {"claimed": False}
     if not active():
         return {"claimed": True, "status": "stopped"}
-    qid = query["id"]
+    if not isinstance(query, dict):
+        return {"claimed": True, "status": "rejected", "error": "invalid_query"}
+    qid = query.get("id")
+    if not isinstance(qid, str) or not _QID_RE.fullmatch(qid):
+        return {"claimed": True, "status": "rejected", "error": "invalid_query_id"}
+    safe_qid = urllib.parse.quote(qid, safe="")
     try:
-        if "remoteTools" in config and query.get("tool") not in config["remoteTools"]:
+        allowed_tools = config.get("remoteTools") if isinstance(config, dict) else None
+        if (not isinstance(allowed_tools, (list, tuple, set, frozenset))
+                or not allowed_tools
+                or not all(isinstance(t, str) and t in ALLOWED_TOOLS for t in allowed_tools)):
+            raise ValueError("remote_tools_not_configured")
+        if query.get("tool") not in allowed_tools:
             raise ValueError("tool_not_authorized")
         result = execute_remote_query(config, query, now=now)
         if not active():
             return {"claimed": True, "status": "stopped"}
         comp = _http_json(
-            f"{base}/v1/devices/me/queries/{qid}/complete",
+            f"{base}/v1/devices/me/queries/{safe_qid}/complete",
             device_token,
             {"ok": True, "result": result},
             timeout=timeout,
         )
-        return {"claimed": True, "query_id": qid, "status": "completed" if comp.get("ok") is True and comp.get("status") == "completed" else "rejected"}
+        return {"claimed": True, "query_id": qid, "status": "completed" if isinstance(comp, dict) and comp.get("ok") is True and comp.get("status") == "completed" else "rejected"}
     except PermissionError:
         if not active():
             return {"claimed": True, "status": "stopped"}
         _http_json(
-            f"{base}/v1/devices/me/queries/{qid}/complete",
+            f"{base}/v1/devices/me/queries/{safe_qid}/complete",
             device_token,
             {"ok": False, "errorCode": "group_not_authorized"},
             timeout=timeout,
         )
         return {"claimed": True, "query_id": qid, "status": "failed", "error": "group_not_authorized"}
-    except (ValueError, ProviderError, OSError, KeyError) as exc:
+    except (ValueError, TypeError, ProviderError, OSError, KeyError) as exc:
         code = type(exc).__name__[:64]
         if not active():
             return {"claimed": True, "status": "stopped"}
         _http_json(
-            f"{base}/v1/devices/me/queries/{qid}/complete",
+            f"{base}/v1/devices/me/queries/{safe_qid}/complete",
             device_token,
             {"ok": False, "errorCode": code},
             timeout=timeout,
@@ -147,16 +196,26 @@ def main():
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--interval", type=int, default=5)
     args = parser.parse_args()
+    try:
+        cloud_url = validate_cloud_url(args.cloud_url)
+    except ValueError:
+        sys.exit("云端地址必须使用 HTTPS（仅本地环回允许 HTTP）")
     token = os.environ.get("WECHAT_CLOUD_DEVICE_TOKEN", "").strip()
     if not token:
         sys.exit("缺少环境变量 WECHAT_CLOUD_DEVICE_TOKEN")
     config = json.loads(args.config.read_text(encoding="utf-8-sig"))
+    if not isinstance(config, dict) or not config.get("remoteTools"):
+        from cloud_link import scope
+        scoped = scope(args.config)
+        if not scoped:
+            sys.exit("缺少非空 remoteTools 白名单，且未启用 .cloud.json 远程查询授权")
+        config = scoped
     if args.once:
-        print(json.dumps(poll_once(args.cloud_url, token, config), ensure_ascii=False))
+        print(json.dumps(poll_once(cloud_url, token, config), ensure_ascii=False))
         return
     while True:
         try:
-            poll_once(args.cloud_url, token, config)
+            poll_once(cloud_url, token, config)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             pass
         time.sleep(max(2, args.interval))

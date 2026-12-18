@@ -295,14 +295,31 @@ def format_due_iso(deadline: dict | None) -> str | None:
     return f"{d}T{t}:00+08:00"
 
 
-def match_candidate(candidate: dict, existing_tasks: list[dict], dedup: DedupStore | None = None) -> dict:
+def _date_prefix(value: str | None) -> str:
+    if not isinstance(value, str):
+        return ""
+    part = value.strip()[:10]
+    return part if re.fullmatch(r"\d{4}-\d{2}-\d{2}", part) else ""
+
+
+def match_candidate(
+    candidate: dict,
+    existing_tasks: list[dict],
+    dedup: DedupStore | None = None,
+    *,
+    now: int | None = None,
+    allowed_senders: set[str] | None = None,
+) -> dict:
     """Classify a candidate notification against existing Dida365 tasks & local dedup store."""
     chat_id = str(candidate.get("chat_id") or "")
+    deadline = candidate.get("deadline") if isinstance(candidate.get("deadline"), dict) else {}
+    due_date_str = _date_prefix(deadline.get("date"))
+    due_iso = format_due_iso(deadline)
     source_key = candidate.get("source_key") or stable_source_key(
         chat_id, int(candidate.get("local_id") or 0), int(candidate.get("sent") or 0)
     )
     task_key = candidate.get("task_key") or stable_task_key(
-        chat_id, str(candidate.get("title") or ""), str(candidate.get("kind") or "")
+        chat_id, str(candidate.get("title") or ""), str(candidate.get("kind") or ""), due_date=due_date_str or None
     )
     action = candidate.get("action", "create")
 
@@ -310,20 +327,32 @@ def match_candidate(candidate: dict, existing_tasks: list[dict], dedup: DedupSto
     if action == "cancel":
         return {"decision": "manual_review", "reason": "cancel_notice_requires_human", "source_key": source_key, "task_key": task_key}
 
+    # 1b. If this exact message (source_key) was already applied (including prior reschedule), never re-apply
+    if dedup is not None:
+        seen_source = dedup.is_seen(source_key, None)
+        if seen_source:
+            if seen_source["status"] == "completed":
+                return {"decision": "skip_completed", "reason": "completed_in_local_store", "source_key": source_key, "task_key": task_key}
+            return {"decision": "skip_duplicate", "reason": "source_already_processed", "source_key": source_key, "task_key": task_key}
+
     # 2. Exact marker match against Dida365 tasks
     marker_hits = [t for t in existing_tasks if source_key in t.get("markers", set()) or task_key in t.get("markers", set())]
     if marker_hits:
         if any(t.get("completed") for t in marker_hits):
+            if action == "reschedule":
+                return {"decision": "manual_review", "reason": "reschedule_hits_completed_task", "source_key": source_key, "task_key": task_key, "task": marker_hits[0]}
             return {"decision": "skip_completed", "reason": "completed_in_dida", "source_key": source_key, "task_key": task_key, "task": marker_hits[0]}
-        if action == "reschedule" and len(marker_hits) == 1 and format_due_iso(candidate.get("deadline")):
+        if action == "reschedule" and len(marker_hits) == 1 and due_iso:
             return {"decision": "update_due", "reason": "reschedule_matched_marker", "source_key": source_key, "task_key": task_key, "task": marker_hits[0]}
         return {"decision": "skip_duplicate", "reason": "matched_marker", "source_key": source_key, "task_key": task_key, "task": marker_hits[0]}
 
-    # 3. Persistent local dedup store check
+    # 3. Persistent local dedup store check by task_key (already scoped with due_date when present)
     if dedup is not None:
         seen = dedup.is_seen(source_key, task_key)
         if seen:
             if seen["status"] == "completed":
+                if action == "reschedule":
+                    return {"decision": "manual_review", "reason": "reschedule_hits_completed_task", "source_key": source_key, "task_key": task_key}
                 return {"decision": "skip_completed", "reason": "completed_in_local_store", "source_key": source_key, "task_key": task_key}
             if action != "reschedule":
                 return {"decision": "skip_duplicate", "reason": "seen_in_local_store", "source_key": source_key, "task_key": task_key}
@@ -334,11 +363,19 @@ def match_candidate(candidate: dict, existing_tasks: list[dict], dedup: DedupSto
         t for t in existing_tasks
         if subj and normalize_task_subject(t.get("title", ""), strip_review_prefix=True) == subj
     ]
+    # For recurring tasks with explicit due dates, a completed task from a different due date does not block a new cycle
+    if action == "create" and due_date_str:
+        title_hits = [
+            t for t in title_hits
+            if not t.get("completed") or not _date_prefix(t.get("dueDate")) or _date_prefix(t.get("dueDate")) == due_date_str
+        ]
     if len(title_hits) == 1:
         hit = title_hits[0]
         if hit.get("completed"):
+            if action == "reschedule":
+                return {"decision": "manual_review", "reason": "reschedule_hits_completed_task", "source_key": source_key, "task_key": task_key, "task": hit}
             return {"decision": "skip_completed", "reason": "completed_title_match", "source_key": source_key, "task_key": task_key, "task": hit}
-        if action == "reschedule" and format_due_iso(candidate.get("deadline")):
+        if action == "reschedule" and due_iso:
             return {"decision": "update_due", "reason": "reschedule_matched_title", "source_key": source_key, "task_key": task_key, "task": hit}
         return {"decision": "manual_review", "reason": "possible_duplicate_title", "source_key": source_key, "task_key": task_key, "task": hit}
     if len(title_hits) > 1:
@@ -346,6 +383,23 @@ def match_candidate(candidate: dict, existing_tasks: list[dict], dedup: DedupSto
 
     if candidate.get("status") == "review" or action != "create":
         return {"decision": "manual_review", "reason": f"action_{action}", "source_key": source_key, "task_key": task_key}
+
+    # 5. Auto-create quality gates aligned with review.build_plan (P1-5)
+    if not subj or len(subj) < 3:
+        return {"decision": "manual_review", "reason": "subject_too_short", "source_key": source_key, "task_key": task_key}
+    if not due_iso or not due_date_str:
+        return {"decision": "manual_review", "reason": "missing_deadline", "source_key": source_key, "task_key": task_key}
+    ts = int(time.time()) if now is None else int(now)
+    cutoff = datetime.fromtimestamp(ts, TZ)
+    cutoff_date = cutoff.strftime("%Y-%m-%d")
+    cutoff_dt = cutoff.strftime("%Y-%m-%d %H:%M")
+    clock = deadline.get("time") if isinstance(deadline.get("time"), str) else ""
+    if due_date_str < cutoff_date or (clock and f"{due_date_str} {clock}"[:16] < cutoff_dt):
+        return {"decision": "manual_review", "reason": "deadline_expired", "source_key": source_key, "task_key": task_key}
+    if allowed_senders:
+        sender = str(candidate.get("sender") or "").strip()
+        if not sender or sender not in allowed_senders:
+            return {"decision": "manual_review", "reason": "sender_not_whitelisted", "source_key": source_key, "task_key": task_key}
 
     return {"decision": "create", "reason": "new_task", "source_key": source_key, "task_key": task_key}
 
@@ -359,11 +413,15 @@ def sync_candidates(
     *,
     dry_run: bool = True,
     now: int | None = None,
+    allowed_senders: set[str] | None = None,
 ) -> dict:
     """Reconcile and optionally write tasks to Dida365 with read-back verification & compensation."""
     if not dry_run and client is None:
         raise DidaError("缺少可写客户端")
     ts = int(time.time()) if now is None else int(now)
+    working_tasks = list(existing_tasks)
+    batch_source_keys: set[str] = set()
+    batch_created_subjects: set[str] = set()
     summary = {
         "mode": "dry_run" if dry_run else "write",
         "created": 0,
@@ -375,12 +433,23 @@ def sync_candidates(
         "items": [],
     }
     for cand in candidates:
-        plan = match_candidate(cand, existing_tasks, dedup)
+        plan = match_candidate(cand, working_tasks, dedup, now=ts, allowed_senders=allowed_senders)
         decision = plan["decision"]
         source_key = plan["source_key"]
         task_key = plan["task_key"]
         chat_id = str(cand.get("chat_id") or "")
         due_iso = format_due_iso(cand.get("deadline"))
+        subj = normalize_task_subject(str(cand.get("title") or ""), strip_review_prefix=True)
+
+        # In-batch deduplication (P1-9): prevent duplicate creation across groups or duplicate items
+        if decision == "create":
+            if source_key in batch_source_keys:
+                decision = "skip_duplicate"
+                plan = dict(plan, decision=decision, reason="duplicate_source_in_batch")
+            elif subj and subj in batch_created_subjects:
+                decision = "manual_review"
+                plan = dict(plan, decision=decision, reason="duplicate_subject_in_batch")
+        batch_source_keys.add(source_key)
 
         if decision == "skip_completed":
             summary["skipped_completed"] += 1
@@ -395,17 +464,36 @@ def sync_candidates(
         if decision == "manual_review":
             summary["manual_review"] += 1
             if not dry_run:
+                dedup.enqueue_review(
+                    source_key,
+                    task_key,
+                    chat_id,
+                    action=str(cand.get("action") or "review"),
+                    title=str(cand.get("title") or ""),
+                    due_date=due_iso,
+                    reason=str(plan.get("reason") or ""),
+                    excerpt=str(cand.get("text") or cand.get("excerpt") or cand.get("title") or ""),
+                    now=ts,
+                )
                 dedup.log_op("review", "queued", chat_id=chat_id, source_key=source_key, detail=plan["reason"], now=ts)
             summary["items"].append({"decision": decision, "source_key": source_key, "reason": plan["reason"]})
             continue
 
         if dry_run or client is None:
+            if decision == "create" and subj:
+                batch_created_subjects.add(subj)
             summary["items"].append({"decision": f"preview_{decision}", "source_key": source_key, "due": due_iso})
             continue
 
         # Live write path (only when explicitly enabled & confirmed)
+        claimed = False
         try:
             if decision == "create":
+                if not dedup.claim_source(source_key, task_key, chat_id, due_date=due_iso, now=ts):
+                    summary["skipped_duplicate"] += 1
+                    summary["items"].append({"decision": "skip_duplicate", "source_key": source_key, "reason": "concurrent_claim_exists"})
+                    continue
+                claimed = True
                 content = f"{cand.get('title', '')}\n{SOURCE_MARKER}{source_key}】\n{TASK_KEY_MARKER}{task_key}】"
                 created = client.create_task(project_id, str(cand["title"]), content, due_date=due_iso)
                 tid = str((created or {}).get("id") or (created or {}).get("taskId") or "")
@@ -416,6 +504,16 @@ def sync_candidates(
                     raise DidaError("写入后回读确认未找到新建任务")
                 dedup.record_synced(source_key, task_key, chat_id, status="synced", dida_task_id=tid, dida_project_id=project_id, due_date=due_iso, now=ts)
                 dedup.log_op("create", "ok", chat_id=chat_id, source_key=source_key, dida_task_id=tid, now=ts)
+                if subj:
+                    batch_created_subjects.add(subj)
+                working_tasks.append({
+                    "id": tid,
+                    "projectId": project_id,
+                    "title": str(cand["title"]),
+                    "dueDate": due_iso,
+                    "completed": False,
+                    "markers": {source_key, task_key},
+                })
                 summary["created"] += 1
                 summary["items"].append({"decision": "created", "source_key": source_key, "task_id": tid})
             elif decision == "update_due" and due_iso:
@@ -431,6 +529,8 @@ def sync_candidates(
                 summary["updated"] += 1
                 summary["items"].append({"decision": "updated", "source_key": source_key, "task_id": target["id"]})
         except (DidaError, ValueError) as exc:
+            if claimed:
+                dedup.release_claim(source_key)
             summary["failed"] += 1
             dedup.enqueue_retry(source_key, chat_id, decision, {"title": cand.get("title"), "due": due_iso, "project_id": project_id}, str(exc), now=ts)
             dedup.log_op(decision, "failed", chat_id=chat_id, source_key=source_key, detail=str(exc), now=ts)

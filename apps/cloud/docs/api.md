@@ -108,9 +108,17 @@ Request one run:
 
 Updates use optimistic revision checks. A one-time run request is not duplicated while a previous request remains pending.
 
+## Remote MCP query relay
+
+- `POST /mcp`: JSON-RPC 2.0 endpoint (`initialize`, `tools/list`, `tools/call`) for `memory_list_devices`, `memory_sync_overview`, `memory_submit_query`, `memory_get_query_result`, and `memory_cancel_query`.
+- Authentication: uses dedicated `MCP_API_TOKEN` when configured (strictly separated from `ADMIN_API_TOKEN`); falls back to `ADMIN_API_TOKEN` only when `MCP_API_TOKEN` is unset.
+- Device relay endpoints (require device token): `POST /v1/devices/me/queries/claim` and `POST /v1/devices/me/queries/{queryId}/complete` (result capped at 7 KiB within the 8 KiB JSON request limit).
+
 ## Data boundary
 
-The control plane stores device metadata, user-selected group labels, opaque local HMAC group keys, schedule/rule policy, run state, timestamps and per-group counts. It does not accept message bodies, contact lists, message identifiers, attachment contents, raw WeChat databases or TickTick task content. This API controls the local reader; it does not synchronize WeChat content.
+The control plane stores device metadata, user-selected group labels, opaque local HMAC group keys, schedule/rule policy, run state, timestamps and per-group counts. Sync metadata and control endpoints do not accept message bodies, contact lists, message identifiers, attachment contents, raw WeChat databases or TickTick task content.
+
+When opt-in remote queries (`/mcp`) are enabled by the desktop sidecar, `remote_queries` temporarily relays bounded query parameters (`group_alias`, optional `keyword`, `hours`) and redacted result snippets (<= 7 KiB, TTL <= 120s). Both `params_json` and `result_json` are scrubbed immediately once read, cancelled, or expired, and expired rows are purged by the Worker `scheduled` handler.
 
 ### Snapshot audit summaries
 

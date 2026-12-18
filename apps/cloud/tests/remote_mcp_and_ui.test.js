@@ -63,11 +63,12 @@ class QueryFakeDB {
               }
               return { meta: { changes: 0 } };
             }
-            if (sql.includes("UPDATE remote_queries SET status = ?, result_json = ?")) {
-              const [status, result_json, error_code, completed_at, id, device_id] = values;
+            if (sql.includes("UPDATE remote_queries SET status = ?, params_json = '{}', result_json = ?")) {
+              const [status, result_json, error_code, completed_at, id, device_id, nowIso] = values;
               const q = db.queries.get(id);
-              if (q && q.device_id === device_id && q.status === "claimed" && q.expires_at > values[6]) {
+              if (q && q.device_id === device_id && q.status === "claimed" && q.expires_at > nowIso) {
                 q.status = status;
+                q.params_json = "{}";
                 q.result_json = result_json;
                 q.error_code = error_code;
                 q.completed_at = completed_at;
@@ -75,11 +76,56 @@ class QueryFakeDB {
               }
               return { meta: { changes: 0 } };
             }
+            if (sql.includes("UPDATE remote_queries SET status = 'expired', params_json = '{}', result_json = NULL WHERE id = ?")) {
+              const q = db.queries.get(values[0]);
+              if (q) {
+                q.status = "expired";
+                q.params_json = "{}";
+                q.result_json = null;
+                return { meta: { changes: 1 } };
+              }
+              return { meta: { changes: 0 } };
+            }
+            if (sql.includes("UPDATE remote_queries SET params_json = '{}', result_json = NULL WHERE id = ?")) {
+              const q = db.queries.get(values[0]);
+              if (q) {
+                q.params_json = "{}";
+                q.result_json = null;
+                return { meta: { changes: 1 } };
+              }
+              return { meta: { changes: 0 } };
+            }
+            if (sql.includes("UPDATE remote_queries SET status = CASE WHEN status IN ('pending', 'claimed')")) {
+              const [nowIso] = values;
+              let changes = 0;
+              for (const q of db.queries.values()) {
+                if (q.expires_at <= nowIso) {
+                  if (q.status === "pending" || q.status === "claimed") q.status = "expired";
+                  q.params_json = "{}";
+                  q.result_json = null;
+                  changes += 1;
+                }
+              }
+              return { meta: { changes } };
+            }
+            if (sql.includes("DELETE FROM remote_queries WHERE expires_at <= ?")) {
+              const [cutoffIso] = values;
+              let changes = 0;
+              for (const [id, q] of db.queries.entries()) {
+                if (q.expires_at <= cutoffIso && (!q.completed_at || q.completed_at <= cutoffIso)) {
+                  db.queries.delete(id);
+                  changes += 1;
+                }
+              }
+              return { meta: { changes } };
+            }
             if (sql.includes("UPDATE remote_queries SET status = 'cancelled'")) {
               const [completed_at, id] = values;
               const q = db.queries.get(id);
               if (q && (q.status === "pending" || q.status === "claimed")) {
                 q.status = "cancelled";
+                q.params_json = "{}";
+                q.result_json = null;
                 q.completed_at = completed_at;
                 return { meta: { changes: 1 } };
               }
@@ -97,13 +143,16 @@ class QueryFakeDB {
   }
 }
 
-test("management web console serves responsive dark-mode HTML", async () => {
+test("management web console serves responsive dark-mode HTML with CSP and memory-only token", async () => {
   const res = await worker.fetch(new Request("https://example.test/ui"), { ADMIN_TOKEN: "a".repeat(40) });
   assert.equal(res.status, 200);
+  assert.match(res.headers.get("Content-Security-Policy") || "", /frame-ancestors 'none'/);
+  assert.equal(res.headers.get("X-Frame-Options"), "DENY");
   const html = await res.text();
   assert.match(html, /微信记忆 · 管理控制台/);
   assert.match(html, /prefers-color-scheme: dark/);
   assert.match(html, /id="wm-policy"/);
+  assert.doesNotMatch(html, /sessionStorage/);
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
     assert.doesNotThrow(() => new Function(script));
   }
@@ -122,6 +171,7 @@ test("remote MCP supports initialize, tools/list, submit, device claim/complete,
     last_seen_at: new Date().toISOString(),
     revoked_at: null,
   });
+  db.policy.set(deviceId, { tools: JSON.stringify(["group_stats", "recent_messages", "search_messages"]) });
   const env = { DB: db, ADMIN_API_TOKEN: adminToken };
 
   const mcpCall = async (payload) => {
@@ -195,6 +245,7 @@ test("E2E: remote MCP -> Cloud Worker -> Python remote_worker.py -> demo_provide
     last_seen_at: new Date().toISOString(),
     revoked_at: null,
   });
+  db.policy.set(deviceId, { tools: JSON.stringify(["group_stats", "recent_messages", "search_messages"]) });
   const env = { DB: db, ADMIN_API_TOKEN: adminToken };
 
   const server = http.createServer(async (req, res) => {
@@ -240,6 +291,7 @@ test("E2E: remote MCP -> Cloud Worker -> Python remote_worker.py -> demo_provide
   fs.writeFileSync(cfgPath, JSON.stringify({
     reader: [pyExe, "-u", fixturePath],
     groups: { g1: "demo@chatroom" },
+    remoteTools: ["recent_messages"],
   }), "utf8");
 
   try {
@@ -317,4 +369,103 @@ test("only one claimant wins and late completions are rejected", async () => {
   const result = await completeQuery(db,"dev",row.id,{ok:true,result:{count:1}},async()=>{});
   assert.deepEqual(result,{ok:false,status:"rejected"});
   assert.equal(row.result_json,undefined);
+});
+
+test("MCP_API_TOKEN is isolated from ADMIN_API_TOKEN when configured", async () => {
+  const db = new QueryFakeDB();
+  const adminToken = "a".repeat(40);
+  const mcpToken = "m".repeat(40);
+  const env = { DB: db, ADMIN_API_TOKEN: adminToken, MCP_API_TOKEN: mcpToken };
+
+  const mcpWithMcpToken = await worker.fetch(new Request("https://example.test/mcp", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + mcpToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  }), env);
+  assert.equal(mcpWithMcpToken.status, 200);
+
+  const mcpWithAdminToken = await worker.fetch(new Request("https://example.test/mcp", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + adminToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }),
+  }), env);
+  assert.equal(mcpWithAdminToken.status, 401);
+
+  const adminWithMcpToken = await worker.fetch(new Request("https://example.test/v1/admin/devices", {
+    method: "GET",
+    headers: { Authorization: "Bearer " + mcpToken },
+  }), env);
+  assert.equal(adminWithMcpToken.status, 401);
+});
+
+test("remote query params and results are scrubbed after read and purged by scheduled handler", async () => {
+  const db = new QueryFakeDB();
+  const adminToken = "a".repeat(40);
+  const deviceToken = "wxu_" + "f".repeat(40);
+  const deviceId = "wxd_" + "g".repeat(24);
+  db.devices.set(deviceId, {
+    id: deviceId,
+    name: "win-pc",
+    token_hash: await sha256Hex(deviceToken),
+    created_at: new Date().toISOString(),
+    last_seen_at: new Date().toISOString(),
+    revoked_at: null,
+  });
+  db.policy.set(deviceId, { tools: JSON.stringify(["group_stats", "recent_messages", "search_messages"]) });
+  const env = { DB: db, ADMIN_API_TOKEN: adminToken };
+
+  const mcp = async (payload) => {
+    const r = await worker.fetch(new Request("https://example.test/mcp", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + adminToken, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }), env);
+    return r.json();
+  };
+
+  const sub = await mcp({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "memory_submit_query", arguments: { device_id: deviceId, tool: "search_messages", group_alias: "g1", keyword: "secret", hours: 24 } },
+  });
+  const qid = sub.result.structuredContent.query_id;
+
+  await worker.fetch(new Request("https://example.test/v1/devices/me/queries/claim", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + deviceToken },
+  }), env);
+
+  // Oversized result returns 413 instead of 500
+  const tooBigRes = await worker.fetch(new Request(`https://example.test/v1/devices/me/queries/${qid}/complete`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + deviceToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ ok: true, result: { blob: "x".repeat(7500) } }),
+  }), env);
+  assert.equal(tooBigRes.status, 413);
+
+  // Valid completion scrubs params_json
+  const compRes = await worker.fetch(new Request(`https://example.test/v1/devices/me/queries/${qid}/complete`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + deviceToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ ok: true, result: { total: 3 } }),
+  }), env);
+  assert.equal(compRes.status, 200);
+  assert.equal(db.queries.get(qid).params_json, "{}");
+
+  // First read returns result and immediately scrubs result_json
+  const read1 = await mcp({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: { name: "memory_get_query_result", arguments: { query_id: qid } },
+  });
+  assert.equal(read1.result.structuredContent.result.total, 3);
+  assert.equal(db.queries.get(qid).result_json, null);
+
+  // Scheduled handler purges old expired rows
+  db.queries.get(qid).expires_at = "2020-01-01T00:00:00.000Z";
+  db.queries.get(qid).completed_at = "2020-01-01T00:00:00.000Z";
+  await worker.scheduled({}, env);
+  assert.equal(db.queries.has(qid), false);
 });

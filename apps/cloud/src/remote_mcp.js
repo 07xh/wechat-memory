@@ -7,7 +7,15 @@
 const PROTOCOL = "2025-03-26";
 export const ALLOWED_REMOTE_TOOLS = new Set(["search_messages", "group_stats", "recent_messages"]);
 const MAX_QUERY_TTL_SECONDS = 120;
-const MAX_RESULT_BYTES = 16 * 1024;
+const MAX_RESULT_BYTES = 7 * 1024;
+const RETENTION_MS = 60 * 60 * 1000;
+
+function remoteError(status, code, message) {
+  const err = new Error(message);
+  err.status = status;
+  err.code = code;
+  return err;
+}
 
 export function mcpToolDefinitions() {
   const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
@@ -156,19 +164,28 @@ export async function handleMcpRpc(db, body, auditFn) {
       let status = row.status;
       if (row.expires_at <= nowIso) {
         status = "expired";
+        await db.prepare(
+          "UPDATE remote_queries SET status = 'expired', params_json = '{}', result_json = NULL WHERE id = ?"
+        ).bind(qid).run();
+      }
+      const parsedResult = status === "completed" && row.result_json ? JSON.parse(row.result_json) : null;
+      if (status === "completed" || status === "failed" || status === "cancelled") {
+        await db.prepare(
+          "UPDATE remote_queries SET params_json = '{}', result_json = NULL WHERE id = ?"
+        ).bind(qid).run();
       }
       data = {
         query_id: row.id,
         status,
         tool: row.tool_name,
         error_code: row.error_code || null,
-        result: status === "completed" && row.result_json ? JSON.parse(row.result_json) : null,
+        result: parsedResult,
         completed_at: row.completed_at || null,
       };
     } else if (name === "memory_cancel_query") {
       const qid = String(args.query_id || "").trim();
       const res = await db.prepare(
-        "UPDATE remote_queries SET status = 'cancelled', completed_at = ? WHERE id = ? AND status IN ('pending', 'claimed') AND expires_at > ?"
+        "UPDATE remote_queries SET status = 'cancelled', params_json = '{}', result_json = NULL, completed_at = ? WHERE id = ? AND status IN ('pending', 'claimed') AND expires_at > ?"
       ).bind(nowIso, qid, nowIso).run();
       const cancelled = (res?.meta?.changes ?? 0) === 1;
       await auditFn(db, "admin", "remote_client", "remote_query.cancelled", "query", qid, { cancelled });
@@ -192,7 +209,7 @@ export async function claimPendingQuery(db, deviceId) {
   const nowIso = new Date().toISOString();
   // Only expire unfinished requests belonging to this authenticated device.
   await db.prepare(
-    "UPDATE remote_queries SET status = 'expired', error_code = CASE WHEN status = 'pending' THEN 'claim_timeout' ELSE 'execution_timeout' END WHERE device_id = ? AND status IN ('pending', 'claimed') AND expires_at <= ?"
+    "UPDATE remote_queries SET status = 'expired', params_json = '{}', result_json = NULL, error_code = CASE WHEN status = 'pending' THEN 'claim_timeout' ELSE 'execution_timeout' END WHERE device_id = ? AND status IN ('pending', 'claimed') AND expires_at <= ?"
   ).bind(deviceId, nowIso).run();
   const row = await db.prepare(
     "SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 1"
@@ -215,21 +232,39 @@ export async function claimPendingQuery(db, deviceId) {
 
 export async function completeQuery(db, deviceId, queryId, body, auditFn) {
   const nowIso = new Date().toISOString();
-  const pending=await db.prepare("SELECT tool_name FROM remote_queries WHERE device_id=? AND id=?").bind(deviceId,queryId).first(); if(!pending || !(await remotePolicy(db,deviceId)).includes(pending.tool_name))body={ok:false,errorCode:"disabled"}; const status = body.ok === false ? "failed" : "completed";
-  const serialized = body.result !== undefined ? JSON.stringify(body.result) : null;
-  if (serialized && new TextEncoder().encode(serialized).byteLength > MAX_RESULT_BYTES) {
-    throw new Error("result_too_large");
+  if (!body || typeof body !== "object" || typeof body.ok !== "boolean") {
+    throw remoteError(400, "invalid_completion_payload", "Completion payload must include boolean ok.");
   }
-  const errCode = typeof body.errorCode === "string" ? body.errorCode.slice(0, 64) : null;
+  const pending = await db.prepare("SELECT tool_name FROM remote_queries WHERE device_id=? AND id=?").bind(deviceId, queryId).first();
+  if (!pending || !(await remotePolicy(db, deviceId)).includes(pending.tool_name)) {
+    body = { ok: false, errorCode: "disabled" };
+  }
+  const status = body.ok ? "completed" : "failed";
+  const serialized = body.ok && body.result !== undefined ? JSON.stringify(body.result) : null;
+  if (serialized && new TextEncoder().encode(serialized).byteLength > MAX_RESULT_BYTES) {
+    throw remoteError(413, "result_too_large", "The remote query result exceeds the allowed size.");
+  }
+  const errCode = !body.ok && typeof body.errorCode === "string" ? body.errorCode.slice(0, 64) : null;
   const res = await db.prepare(
-    "UPDATE remote_queries SET status = ?, result_json = ?, error_code = ?, completed_at = ? WHERE id = ? AND device_id = ? AND status = 'claimed' AND expires_at > ?"
+    "UPDATE remote_queries SET status = ?, params_json = '{}', result_json = ?, error_code = ?, completed_at = ? WHERE id = ? AND device_id = ? AND status = 'claimed' AND expires_at > ?"
   ).bind(status, serialized, errCode, nowIso, queryId, deviceId, nowIso).run();
   const updated = (res?.meta?.changes ?? 0) === 1;
   await auditFn(db, "device", deviceId, "remote_query.completed", "query", queryId, { status, updated });
   return { ok: updated, status: updated ? status : "rejected" };
 }
 
-export async function remotePolicy(db,id) {
-  const row=await db.prepare("SELECT tools FROM wm_query_policy WHERE device_id=?").bind(id).first();
+export async function remotePolicy(db, id) {
+  const row = await db.prepare("SELECT tools FROM wm_query_policy WHERE device_id=?").bind(id).first();
   return row ? JSON.parse(row.tools) : ["group_stats"];
+}
+
+export async function purgeExpiredQueries(db, nowMs = Date.now()) {
+  const nowIso = new Date(nowMs).toISOString();
+  const cutoffIso = new Date(nowMs - RETENTION_MS).toISOString();
+  await db.prepare(
+    "UPDATE remote_queries SET status = CASE WHEN status IN ('pending', 'claimed') THEN 'expired' ELSE status END, params_json = '{}', result_json = NULL WHERE expires_at <= ?"
+  ).bind(nowIso).run();
+  await db.prepare(
+    "DELETE FROM remote_queries WHERE expires_at <= ? AND (completed_at IS NULL OR completed_at <= ?)"
+  ).bind(cutoffIso, cutoffIso).run();
 }

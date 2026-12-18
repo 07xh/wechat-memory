@@ -1,6 +1,7 @@
 """Read-only command line for locally configured, authorized stdio providers."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,13 +18,30 @@ from receipt import receipt
 
 TZ = timezone(timedelta(hours=8))
 
+_REDACTED_ENV_KEYS = frozenset({
+    "WECHAT_CLOUD_DEVICE_TOKEN",
+    "DIDA365_MCP_TOKEN",
+    "DIDA_MCP_TOKEN",
+    "TICKTICK_MCP_TOKEN",
+    "WECHAT_MEMORY_MCP_TOKEN",
+    "ADMIN_API_TOKEN",
+    "ADMIN_TOKEN",
+    "MCP_TOKEN",
+})
+
+
+def sanitized_env(base=None):
+    """Return a copy of the environment with sensitive app tokens removed for child MCP processes."""
+    source = os.environ if base is None else base
+    return {k: v for k, v in source.items() if k.upper() not in _REDACTED_ENV_KEYS}
+
 
 def start(cmd):
     if (not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) for c in cmd)
             or not Path(cmd[0]).is_absolute() or Path(cmd[0]).suffix.lower() in (".bat", ".cmd")):
         raise ValueError("请指定绝对可执行路径")
     return subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, shell=False)
+                            stderr=subprocess.DEVNULL, shell=False, env=sanitized_env())
 
 
 class TaskReader(LocalClient):
@@ -135,6 +153,11 @@ def execute(config, args):
                     })
                 except (ProviderError, ValueError, KeyError, OSError):
                     group_reports.append({"status": "unavailable"})
+            raw_senders = config.get("allowedSenders")
+            allowed_senders = (
+                {str(s).strip() for s in raw_senders if isinstance(s, str) and s.strip()}
+                if isinstance(raw_senders, list) else None
+            )
             sync_result = sync_candidates(
                 dida_http if write_live else None,
                 all_candidates,
@@ -143,6 +166,7 @@ def execute(config, args):
                 dedup,
                 dry_run=not write_live,
                 now=end,
+                allowed_senders=allowed_senders or None,
             )
             if len(owners) != len(sync_result["items"]):
                 raise ValueError("同步结果不完整")

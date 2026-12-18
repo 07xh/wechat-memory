@@ -1,5 +1,5 @@
 import { auditSummary, ControlError, listControls, saveControl, pollControl, reportControl } from "./control.js";
-import { remotePolicy, ALLOWED_REMOTE_TOOLS, claimPendingQuery, completeQuery, handleMcpRpc } from "./remote_mcp.js";
+import { remotePolicy, ALLOWED_REMOTE_TOOLS, claimPendingQuery, completeQuery, handleMcpRpc, purgeExpiredQueries } from "./remote_mcp.js";
 import { renderManagementHtml } from "./web_ui.js";
 
 const encoder = new TextEncoder();
@@ -158,6 +158,16 @@ async function requireAdmin(request, env) {
   }
   if (!constantTimeEqual(bearer(request), env.ADMIN_API_TOKEN)) {
     throw new HttpError(401, "unauthorized", "The administrator credential is invalid.");
+  }
+}
+
+async function requireMcpAuth(request, env) {
+  const expected = env.MCP_API_TOKEN || env.ADMIN_API_TOKEN;
+  if (!expected) {
+    throw new HttpError(503, "mcp_not_configured", "The MCP credential is not configured.");
+  }
+  if (!constantTimeEqual(bearer(request), expected)) {
+    throw new HttpError(401, "unauthorized", "The MCP credential is invalid.");
   }
 }
 
@@ -421,13 +431,15 @@ export async function handleRequest(request, env) {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "DENY",
           "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         },
       });
     }
     if ((path==="/v1/admin/query-policy" && ["GET","POST"].includes(method)) || (path==="/v1/devices/me/query-policy" && method==="GET")) return await policyRoute(request,env,requestId);
     if (method === "POST" && path === "/mcp") {
-      await requireAdmin(request, env);
+      await requireMcpAuth(request, env);
       const db = dbFor(env);
       const body = await readJson(request);
       const res = await handleMcpRpc(db, body, audit);
@@ -528,7 +540,8 @@ export async function handleRequest(request, env) {
 
     throw new HttpError(404, "not_found", "The requested endpoint does not exist.");
   } catch (error) {
-    const knownError = error instanceof HttpError || error instanceof ControlError;
+    const knownError = error instanceof HttpError || error instanceof ControlError
+      || (Number.isInteger(error?.status) && typeof error?.code === "string");
     const status = knownError ? error.status : 500;
     const code = knownError ? error.code : "internal_error";
     const message = knownError ? error.message : "The request could not be completed.";
@@ -536,4 +549,9 @@ export async function handleRequest(request, env) {
   }
 }
 
-export default { fetch: handleRequest };
+export async function handleScheduled(_event, env) {
+  if (!env.DB) return;
+  await purgeExpiredQueries(env.DB);
+}
+
+export default { fetch: handleRequest, scheduled: handleScheduled };

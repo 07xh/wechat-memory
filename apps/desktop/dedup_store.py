@@ -17,11 +17,16 @@ def stable_source_key(chat_id: str, local_id: int, timestamp: int) -> str:
     return hashlib.sha256(raw).hexdigest()[:24]
 
 
-def stable_task_key(chat_id: str, title: str, kind: str) -> str:
-    """Normalized task key resilient to group display-name renames."""
+def stable_task_key(chat_id: str, title: str, kind: str, due_date: str | None = None) -> str:
+    """Normalized task key resilient to group display-name renames and recurring deadlines."""
     subject = normalize_task_subject(title, strip_review_prefix=True)
-    raw = f"{chat_id}|{kind}|{subject}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:24]
+    due_bucket = ""
+    if isinstance(due_date, str):
+        date_part = due_date.strip()[:10]
+        if len(date_part) == 10 and date_part[4] == "-" and date_part[7] == "-":
+            due_bucket = date_part
+    raw_str = f"{chat_id}|{kind}|{subject}|{due_bucket}" if due_bucket else f"{chat_id}|{kind}|{subject}"
+    return hashlib.sha256(raw_str.encode("utf-8")).hexdigest()[:24]
 
 
 class DedupStore:
@@ -73,6 +78,22 @@ class DedupStore:
                     detail TEXT
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS review_queue (
+                    source_key TEXT PRIMARY KEY,
+                    task_key TEXT NOT NULL,
+                    chat_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    due_date TEXT,
+                    reason TEXT NOT NULL,
+                    excerpt TEXT,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                )
+            """)
+            db.execute("CREATE INDEX IF NOT EXISTS idx_review_status ON review_queue(status, updated_at)")
 
     def is_seen(self, source_key: str, task_key: str | None = None) -> dict | None:
         with closing(self._connect()) as db:
@@ -98,6 +119,93 @@ class DedupStore:
                 "due_date": row[5],
                 "updated_at": row[6],
             }
+
+    def claim_source(
+        self,
+        source_key: str,
+        task_key: str,
+        chat_id: str,
+        *,
+        due_date: str | None = None,
+        now: int | None = None,
+    ) -> bool:
+        """Atomically reserve a source_key before live creation to prevent concurrent duplicates."""
+        ts = int(time.time()) if now is None else int(now)
+        with closing(self._connect()) as db, db:
+            cur = db.execute(
+                """INSERT OR IGNORE INTO synced_tasks
+                   (source_key, task_key, chat_id, dida_task_id, dida_project_id, status, due_date, updated_at)
+                   VALUES (?, ?, ?, NULL, NULL, 'in_progress', ?, ?)""",
+                (source_key, task_key, chat_id, due_date, ts),
+            )
+            return cur.rowcount == 1
+
+    def release_claim(self, source_key: str) -> None:
+        """Release an uncommitted in_progress placeholder after a failed write attempt."""
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "DELETE FROM synced_tasks WHERE source_key=? AND status='in_progress'",
+                (source_key,),
+            )
+
+    def enqueue_review(
+        self,
+        source_key: str,
+        task_key: str,
+        chat_id: str,
+        *,
+        action: str,
+        title: str,
+        due_date: str | None = None,
+        reason: str = "",
+        excerpt: str = "",
+        now: int | None = None,
+    ) -> None:
+        """Persist a candidate requiring manual review so advancing cursors never drops it."""
+        ts = int(time.time()) if now is None else int(now)
+        with closing(self._connect()) as db, db:
+            db.execute(
+                """INSERT INTO review_queue
+                   (source_key, task_key, chat_id, action, title, due_date, reason, excerpt, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+                   ON CONFLICT(source_key) DO UPDATE SET
+                       reason=excluded.reason,
+                       due_date=excluded.due_date,
+                       updated_at=excluded.updated_at""",
+                (source_key, task_key, chat_id, action, title[:200], due_date, reason[:120], excerpt[:300], ts, ts),
+            )
+
+    def pending_reviews(self, limit: int = 50) -> list[dict]:
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                """SELECT source_key, task_key, chat_id, action, title, due_date, reason, excerpt, created_at, updated_at
+                   FROM review_queue WHERE status='pending' ORDER BY updated_at DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "source_key": r[0],
+                "task_key": r[1],
+                "chat_id": r[2],
+                "action": r[3],
+                "title": r[4],
+                "due_date": r[5],
+                "reason": r[6],
+                "excerpt": r[7],
+                "created_at": r[8],
+                "updated_at": r[9],
+            }
+            for r in rows
+        ]
+
+    def resolve_review(self, source_key: str, status: str = "resolved", *, now: int | None = None) -> bool:
+        ts = int(time.time()) if now is None else int(now)
+        with closing(self._connect()) as db, db:
+            cur = db.execute(
+                "UPDATE review_queue SET status=?, updated_at=? WHERE source_key=? AND status='pending'",
+                (status, ts, source_key),
+            )
+            return cur.rowcount == 1
 
     def record_synced(
         self,

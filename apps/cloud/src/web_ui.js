@@ -932,7 +932,7 @@ export function renderManagementHtml() {
           </div>
           <div>
             <strong>请输入管理员令牌以连接控制面</strong>
-            <div class="muted" style="font-size:12px">令牌仅保存在当前浏览器标签页的 sessionStorage 中，关闭标签页自动清除。</div>
+            <div class="muted" style="font-size:12px">令牌仅驻留当前页面内存中，刷新或关闭标签页自动清除。</div>
           </div>
         </div>
         <button class="btn btn-secondary btn-sm" type="button" onclick="document.getElementById('token').focus()">输入令牌</button>
@@ -1185,12 +1185,14 @@ function toggleTokenMask() {
   el.type = el.type === 'password' ? 'text' : 'password';
 }
 
+let adminToken = '';
+
 function getToken() {
-  return document.getElementById('token').value.trim() || sessionStorage.getItem('wm_admin_token') || '';
+  return adminToken || document.getElementById('token').value.trim();
 }
 
 function logoutSession() {
-  sessionStorage.removeItem('wm_admin_token');
+  adminToken = '';
   document.getElementById('token').value = '';
   state.connected = false;
   if (state.autoTimer) toggleAutoRefresh();
@@ -1397,8 +1399,12 @@ document.getElementById('devices-body').addEventListener('click',e=>{
  if(d)confirmRevoke(id,d.name);
 });
 async function connect(silent = false) {
-  const inputTok = document.getElementById('token').value.trim();
-  if (inputTok) sessionStorage.setItem('wm_admin_token', inputTok);
+  const input = document.getElementById('token');
+  const inputTok = input.value.trim();
+  if (inputTok) {
+    adminToken = inputTok;
+    input.value = '';
+  }
   const btn = document.getElementById('connect-btn');
   btn.disabled = true;
   try {
@@ -1570,10 +1576,6 @@ async function runRemoteQuery(ev) {
 document.getElementById('token').addEventListener('keydown', e => {
   if (e.key === 'Enter') connect();
 });
-
-if (sessionStorage.getItem('wm_admin_token')) {
-  connect(true);
-}
 </script>
 </body>
 </html>`;

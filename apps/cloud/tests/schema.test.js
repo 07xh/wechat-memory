@@ -64,7 +64,7 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   assert.ok(Date.parse(expires_at) - Date.now() > 110000);
   const base = "/v1/devices/me/queries/";
   assert.equal((await post(base + "claim", {}, deviceToken)).query.id, query_id);
-  assert.ok((await post(base + query_id + "/complete", { result: { count: 2 } }, deviceToken)).ok);
+  assert.ok((await post(base + query_id + "/complete", { ok: true, result: { count: 2 } }, deviceToken)).ok);
   assert.equal((await call("memory_get_query_result", { query_id })).status, "completed");
   assert.ok((await call("memory_cancel_query", { query_id: (await submit()).query_id })).cancelled);
   const running = await submit();
@@ -83,7 +83,7 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   const revoked = await submit();
   assert.equal((await post(base + "claim", {}, deviceToken)).query.id, revoked.query_id);
   await post(policy, {tools: []});
-  await post(base + revoked.query_id + "/complete", {result: {text: "discard"}}, deviceToken);
+  await post(base + revoked.query_id + "/complete", {ok: true, result: {text: "discard"}}, deviceToken);
   assert.equal(db.prepare("SELECT result_json FROM remote_queries WHERE id=?").get(revoked.query_id).result_json, null);
   assert.equal(db.prepare("SELECT count(*) AS n FROM audit_events WHERE details_json LIKE '%demo-group%'").get().n, 0);
 });
