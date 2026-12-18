@@ -14,6 +14,7 @@ from apple_ui import (
     PillButton,
     apply_window_glass,
     make_entry,
+    sc,
 )
 from connect import start, TaskReader
 from local_client import LocalClient, ProviderError
@@ -119,7 +120,7 @@ def editor(app):
     win.configure(bg=p["bg"])
     win.transient(app.root)
     win.grab_set()
-    win.minsize(680, 500)
+    win.minsize(sc(win, 700), sc(win, 520))
     win.after(20, lambda: apply_window_glass(win, theme_name))
 
     outer = tk.Frame(win, bg=p["bg"])

@@ -17,6 +17,7 @@ from apple_ui import (
     apply_window_glass,
     configure_ttk_styles,
     make_entry,
+    sc,
 )
 from connect import start, LocalClient
 from messages import browse, TYPES
@@ -40,8 +41,10 @@ def open_reader(app):
 
     win = tk.Toplevel(app.root)
     win.title("微信记忆  ·  消息阅读器")
-    win.geometry("1020x680")
-    win.minsize(820, 520)
+    rw = min(sc(win, 1040), max(860, win.winfo_screenwidth() - 90))
+    rh = min(sc(win, 680), max(560, win.winfo_screenheight() - 100))
+    win.geometry(f"{rw}x{rh}")
+    win.minsize(min(sc(win, 860), rw), min(sc(win, 520), rh))
     win.configure(bg=p["bg"])
     win.transient(app.root)
     win.grab_set()
@@ -94,7 +97,7 @@ def open_reader(app):
         selectmode="browse",
         style="Glass.Treeview",
     )
-    for col, label, width in zip(tree["columns"], ("时间", "类型", "发送人", "内容"), (150, 86, 138, 430)):
+    for col, label, width in zip(tree["columns"], ("时间", "类型", "发送人", "内容"), (sc(win, 150), sc(win, 86), sc(win, 138), sc(win, 430))):
         tree.heading(col, text=label)
         tree.column(col, width=width, stretch=col == "body")
     tree.tag_configure("odd", background=p["tree_stripe"])

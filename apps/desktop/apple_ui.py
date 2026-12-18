@@ -3,6 +3,7 @@ import ctypes
 import math
 import sys
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 FONT_FAMILY = "Microsoft YaHei UI" if sys.platform == "win32" else "PingFang SC"
@@ -11,23 +12,23 @@ MONO_FAMILY = "Cascadia Code" if sys.platform == "win32" else "Menlo"
 THEMES = {
     "dark": {
         "name": "dark",
-        "bg": "#0b101b",
+        "bg": "#070b14",
         "sidebar": "#101726",
-        "card": "#151e30",
-        "card_alt": "#121a2a",
-        "card_hover": "#1b263d",
-        "glass_border": "#26344d",
-        "specular": "#354869",
-        "divider": "#1e2a40",
-        "input_bg": "#0d1422",
-        "input_border": "#2a3954",
+        "card": "#131c2e",
+        "card_alt": "#0e1626",
+        "card_hover": "#19243b",
+        "glass_border": "#26334c",
+        "specular": "#344666",
+        "divider": "#1d283d",
+        "input_bg": "#0b111f",
+        "input_border": "#2a3852",
         "input_focus": "#0a84ff",
-        "terminal_bg": "#080d16",
-        "terminal_fg": "#dce7f5",
+        "terminal_bg": "#070c16",
+        "terminal_fg": "#e2ecf8",
         "terminal_ts": "#64748b",
-        "text": "#f4f7fb",
-        "text_sec": "#b7c4d8",
-        "muted": "#7c8ea8",
+        "text": "#f5f7fb",
+        "text_sec": "#cbd5e1",
+        "muted": "#8b9bb4",
         "accent": "#30d158",
         "accent_hover": "#3ee067",
         "accent_press": "#24b548",
@@ -39,41 +40,41 @@ THEMES = {
         "ok": "#30d158",
         "warn": "#ffd60a",
         "err": "#ff453a",
-        "danger_bg": "#321a22",
+        "danger_bg": "#321921",
         "danger_hover": "#ff453a",
         "danger_fg": "#ff6961",
         "danger_hover_fg": "#ffffff",
-        "pill_bg": "#1b263c",
-        "pill_hover": "#253452",
-        "pill_press": "#151f31",
-        "pill_border": "#2d3d5a",
-        "tree_stripe": "#111929",
-        "tree_sel": "#1d3a5f",
+        "pill_bg": "#1a253a",
+        "pill_hover": "#243350",
+        "pill_press": "#141d2e",
+        "pill_border": "#2c3c58",
+        "tree_stripe": "#0f1726",
+        "tree_sel": "#1b3a60",
         "match_bg": "#f59e0b",
-        "match_fg": "#0b101b",
+        "match_fg": "#070b14",
     },
     "light": {
         "name": "light",
-        "bg": "#edf2f8",
-        "sidebar": "#f6f9fd",
+        "bg": "#eef2f8",
+        "sidebar": "#f8fafd",
         "card": "#ffffff",
-        "card_alt": "#f8fafd",
-        "card_hover": "#f1f5fb",
-        "glass_border": "#d5dfec",
+        "card_alt": "#f4f7fc",
+        "card_hover": "#edf2f9",
+        "glass_border": "#d6e0ec",
         "specular": "#ffffff",
         "divider": "#e3eaf3",
         "input_bg": "#f3f6fb",
         "input_border": "#cbd5e1",
         "input_focus": "#007aff",
-        "terminal_bg": "#0f1726",
+        "terminal_bg": "#0d1422",
         "terminal_fg": "#e2ecf8",
         "terminal_ts": "#7c90ab",
-        "text": "#0f172a",
-        "text_sec": "#475569",
+        "text": "#0b1220",
+        "text_sec": "#3b475c",
         "muted": "#64748b",
         "accent": "#00a86b",
         "accent_hover": "#00be79",
-        "accent_press": "#008f5a",
+        "accent_press": "#008f5b",
         "accent_fg": "#ffffff",
         "blue": "#007aff",
         "blue_hover": "#1a88ff",
@@ -93,7 +94,7 @@ THEMES = {
         "tree_stripe": "#f7faff",
         "tree_sel": "#dbeafe",
         "match_bg": "#f59e0b",
-        "match_fg": "#0f172a",
+        "match_fg": "#0b1220",
     },
 }
 
@@ -109,6 +110,20 @@ def enable_hidpi():
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
+
+
+def ui_scale(widget):
+    """Return current DPI scale factor relative to 96 DPI (clamped 1.0..2.5)."""
+    try:
+        dpi = float(widget.winfo_fpixels("1i"))
+        return max(1.0, min(2.5, dpi / 96.0))
+    except Exception:
+        return 1.0
+
+
+def sc(widget, px):
+    """Scale a logical pixel measurement by the display DPI factor."""
+    return max(1, int(round(px * ui_scale(widget))))
 
 
 def _hex_to_colorref(hex_color):
@@ -184,10 +199,12 @@ def configure_ttk_styles(root, palette):
         pass
 
     p = palette
-    style.configure(
-        "Glass.TFrame",
-        background=p["bg"],
-    )
+    s = ui_scale(root)
+    pad_x = max(8, int(round(10 * s)))
+    pad_y = max(5, int(round(6 * s)))
+    row_h = max(28, int(round(32 * s)))
+
+    style.configure("Glass.TFrame", background=p["bg"])
     style.configure(
         "Glass.TCombobox",
         fieldbackground=p["input_bg"],
@@ -199,7 +216,7 @@ def configure_ttk_styles(root, palette):
         darkcolor=p["input_border"],
         selectbackground=p["blue"],
         selectforeground="#ffffff",
-        padding=(10, 6),
+        padding=(pad_x, pad_y),
     )
     style.map(
         "Glass.TCombobox",
@@ -221,7 +238,7 @@ def configure_ttk_styles(root, palette):
         bordercolor=p["input_border"],
         lightcolor=p["input_border"],
         darkcolor=p["input_border"],
-        padding=(10, 6),
+        padding=(pad_x, pad_y),
     )
     style.map(
         "Glass.TEntry",
@@ -236,7 +253,7 @@ def configure_ttk_styles(root, palette):
         bordercolor=p["glass_border"],
         lightcolor=p["glass_border"],
         darkcolor=p["glass_border"],
-        rowheight=32,
+        rowheight=row_h,
         font=(FONT_FAMILY, 9),
     )
     style.map(
@@ -252,7 +269,7 @@ def configure_ttk_styles(root, palette):
         lightcolor=p["divider"],
         darkcolor=p["divider"],
         relief="flat",
-        padding=(10, 7),
+        padding=(pad_x, pad_y),
         font=(FONT_FAMILY, 9, "bold"),
     )
     style.map(
@@ -268,12 +285,9 @@ def configure_ttk_styles(root, palette):
         bordercolor=p["card"],
         arrowcolor=p["muted"],
         relief="flat",
-        width=10,
+        width=max(10, int(round(11 * s))),
     )
-    style.map(
-        "Glass.Vertical.TScrollbar",
-        background=[("active", p["muted"])],
-    )
+    style.map("Glass.Vertical.TScrollbar", background=[("active", p["muted"])])
     style.configure("Glass.TPanedwindow", background=p["bg"])
 
 
@@ -283,6 +297,9 @@ class GlassCard(tk.Frame):
     def __init__(self, parent, palette, pad=(14, 12), bg_key="card", **kwargs):
         self.palette = palette
         self.bg_key = bg_key
+        s = ui_scale(parent)
+        if "width" in kwargs and kwargs["width"]:
+            kwargs["width"] = int(round(kwargs["width"] * s))
         super().__init__(
             parent,
             bg=palette["glass_border"],
@@ -295,7 +312,12 @@ class GlassCard(tk.Frame):
         self._sheen = tk.Frame(self._outer, bg=palette["specular"], height=1, bd=0)
         self._sheen.pack(fill="x", side="top")
         self.inner = tk.Frame(self._outer, bg=palette[bg_key], bd=0, highlightthickness=0)
-        self.inner.pack(fill="both", expand=True, padx=pad[0], pady=pad[1])
+        self.inner.pack(
+            fill="both",
+            expand=True,
+            padx=int(round(pad[0] * s)),
+            pady=int(round(pad[1] * s)),
+        )
 
     def apply_theme(self, palette):
         self.palette = palette
@@ -307,7 +329,7 @@ class GlassCard(tk.Frame):
 
 
 class PillButton(tk.Canvas):
-    """Smooth 60fps animated Apple capsule button."""
+    """Smooth 60fps animated Apple capsule button with HiDPI font-measured sizing."""
 
     def __init__(
         self,
@@ -322,14 +344,16 @@ class PillButton(tk.Canvas):
         font_size=9,
         bold=False,
         parent_bg=None,
+        align="center",
     ):
         self.palette = palette or THEMES["dark"]
         self.variant = variant
         self._text = text
         self._command = command
-        self._height = height
-        self._radius = radius if radius is not None else height // 2
+        self._align = align
+        self._scale = ui_scale(parent)
         self._font = (FONT_FAMILY, font_size, "bold" if bold else "normal")
+        self._tk_font = tkfont.Font(root=parent, font=self._font)
         self._enabled = True
         self._hover = False
         self._pressed = False
@@ -338,12 +362,22 @@ class PillButton(tk.Canvas):
         self._anim_job = None
         self._parent_bg = parent_bg
 
-        est_width = width if width is not None else max(68, len(text) * (font_size + 6) + 24)
+        scaled_h = max(int(round(height * self._scale)), self._tk_font.metrics("linespace") + int(round(12 * self._scale)))
+        self._height = scaled_h
+        self._radius = int(round(radius * self._scale)) if radius is not None else scaled_h // 2
+
+        pad_x = int(round(26 * self._scale))
+        measured_w = self._tk_font.measure(text) + pad_x
+        if width is not None:
+            final_w = max(int(round(width * self._scale)), measured_w)
+        else:
+            final_w = max(int(round(64 * self._scale)), measured_w)
+
         bg = parent_bg or self._resolve_parent_bg(parent)
         super().__init__(
             parent,
-            width=est_width,
-            height=height,
+            width=final_w,
+            height=scaled_h,
             bg=bg,
             highlightthickness=0,
             bd=0,
@@ -397,8 +431,12 @@ class PillButton(tk.Canvas):
                 text_col = fg
             outline = lerp_color(border, self.palette["glass_border"], self._anim_t) if self.variant == "nav" else border
 
-        draw_rounded_rect(self, 1, 1, w - 1, h - 1, self._radius, fill=fill, outline=outline, width=1)
-        self.create_text(w / 2, h / 2, text=self._text, fill=text_col, font=self._font)
+        r = min(self._radius, (h - 2) // 2)
+        draw_rounded_rect(self, 1, 1, w - 1, h - 1, r, fill=fill, outline=outline, width=1)
+        if self._align == "left":
+            self.create_text(int(round(14 * self._scale)), h / 2, anchor="w", text=self._text, fill=text_col, font=self._font)
+        else:
+            self.create_text(w / 2, h / 2, text=self._text, fill=text_col, font=self._font)
 
     def _step_anim(self):
         self._anim_job = None
@@ -441,42 +479,72 @@ class PillButton(tk.Canvas):
             if 0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height():
                 self._command()
 
+    def configure(self, cnf=None, **kw):
+        if "state" in kw:
+            st = kw.pop("state")
+            self.set_state(st != "disabled")
+        if cnf or kw:
+            return super().configure(cnf, **kw)
+        return None
+
+    config = configure
+
     def set_text(self, text):
         self._text = text
+        measured = self._tk_font.measure(text) + int(round(26 * self._scale))
+        if measured > int(self["width"]):
+            super().configure(width=measured)
         self._redraw()
 
     def set_state(self, enabled):
         self._enabled = bool(enabled)
-        self.configure(cursor="hand2" if self._enabled else "arrow")
+        super().configure(cursor="hand2" if self._enabled else "arrow")
         self._redraw()
 
     def apply_theme(self, palette, parent_bg=None):
         self.palette = palette
         if parent_bg is not None:
             self._parent_bg = parent_bg
-        self.configure(bg=self._parent_bg or self._resolve_parent_bg(self.master))
+        super().configure(bg=self._parent_bg or self._resolve_parent_bg(self.master))
         self._redraw()
 
 
 class StatusPill(tk.Canvas):
     """Animated frosted status pill with smoothly breathing live indicator dot."""
 
-    def __init__(self, parent, textvariable, palette, parent_bg=None, width=108, height=30):
+    def __init__(self, parent, textvariable, palette, parent_bg=None, height=32):
         self.palette = palette
         self.var = textvariable
         self._phase = 0.0
+        self._scale = ui_scale(parent)
         self._parent_bg = parent_bg or palette["bg"]
+        self._font = (FONT_FAMILY, 9, "bold")
+        self._tk_font = tkfont.Font(root=parent, font=self._font)
+        scaled_h = max(int(round(height * self._scale)), self._tk_font.metrics("linespace") + int(round(12 * self._scale)))
+        w = self._measure_width(textvariable.get() or "运行中")
         super().__init__(
             parent,
-            width=width,
-            height=height,
+            width=w,
+            height=scaled_h,
             bg=self._parent_bg,
             highlightthickness=0,
             bd=0,
         )
-        self.var.trace_add("write", lambda *_: self._draw())
+        self.var.trace_add("write", lambda *_: self._on_text_change())
         self._draw()
         self._tick()
+
+    def _measure_width(self, text):
+        return max(
+            int(round(92 * self._scale)),
+            self._tk_font.measure(text) + int(round(44 * self._scale)),
+        )
+
+    def _on_text_change(self):
+        if not self.winfo_exists():
+            return
+        self.configure(width=self._measure_width(self.var.get()))
+        self._draw()
 
     def _dot_color(self):
         val = self.var.get()
@@ -493,22 +561,22 @@ class StatusPill(tk.Canvas):
         w = max(self.winfo_width(), int(self["width"]))
         h = max(self.winfo_height(), int(self["height"]))
         p = self.palette
-        draw_rounded_rect(self, 1, 1, w - 1, h - 1, h // 2, fill=p["card"], outline=p["glass_border"], width=1)
+        s = self._scale
+        draw_rounded_rect(self, 1, 1, w - 1, h - 1, (h - 2) // 2, fill=p["card"], outline=p["glass_border"], width=1)
         dot_col = self._dot_color()
         pulse = (math.sin(self._phase) + 1.0) * 0.5
         halo_col = lerp_color(p["card"], dot_col, 0.22 + 0.30 * pulse)
-        cx, cy = 17, h / 2
-        hr = 5.5 + 2.0 * pulse
+        cx, cy = 16 * s, h / 2
+        hr = (5.2 + 2.0 * pulse) * s
+        dr = 3.5 * s
         self.create_oval(cx - hr, cy - hr, cx + hr, cy + hr, fill=halo_col, outline="")
-        self.create_oval(cx - 3.6, cy - 3.6, cx + 3.6, cy + 3.6, fill=dot_col, outline="")
-        self.create_text(
-            29, cy, anchor="w", text=self.var.get(), fill=p["text"], font=(FONT_FAMILY, 9, "bold")
-        )
+        self.create_oval(cx - dr, cy - dr, cx + dr, cy + dr, fill=dot_col, outline="")
+        self.create_text(28 * s, cy, anchor="w", text=self.var.get(), fill=p["text"], font=self._font)
 
     def _tick(self):
         if not self.winfo_exists():
             return
-        self._phase = (self._phase + 0.16) % (math.tau)
+        self._phase = (self._phase + 0.16) % math.tau
         self._draw()
         self.after(55, self._tick)
 
@@ -522,6 +590,7 @@ class StatusPill(tk.Canvas):
 
 def make_entry(parent, palette, width=None, textvariable=None):
     """Create a sleek border-framed Apple-style text input."""
+    s = ui_scale(parent)
     frame = tk.Frame(parent, bg=palette["input_border"], bd=0, highlightthickness=0)
     entry = tk.Entry(
         frame,
@@ -536,7 +605,14 @@ def make_entry(parent, palette, width=None, textvariable=None):
         textvariable=textvariable,
         **(dict(width=width) if width is not None else {}),
     )
-    entry.pack(fill="both", expand=True, padx=1, pady=1, ipady=5, ipadx=8)
+    entry.pack(
+        fill="both",
+        expand=True,
+        padx=1,
+        pady=1,
+        ipady=max(4, int(round(5 * s))),
+        ipadx=max(6, int(round(8 * s))),
+    )
     entry.bind("<FocusIn>", lambda _e: frame.configure(bg=palette["input_focus"]))
     entry.bind("<FocusOut>", lambda _e: frame.configure(bg=palette["input_border"]))
     entry._wrapper = frame
