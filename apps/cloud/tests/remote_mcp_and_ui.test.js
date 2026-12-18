@@ -9,6 +9,7 @@ class QueryFakeDB {
   constructor() {
     this.devices = new Map();
     this.policy = new Map();
+    this.groupNames = new Map();
     this.queries = new Map();
     this.audits = [];
   }
@@ -39,6 +40,17 @@ class QueryFakeDB {
             return null;
           },
           async all() {
+            if (sql.includes("FROM wm_group_names")) {
+              const filterId = sql.includes("wm_group_names.device_id = ?") ? values[0] : null;
+              const results = [];
+              for (const [devId, row] of db.groupNames.entries()) {
+                const dev = db.devices.get(devId);
+                if (!dev || dev.revoked_at) continue;
+                if (filterId && devId !== filterId) continue;
+                results.push({ device_id: devId, names_json: row.names_json, updated_at: row.updated_at });
+              }
+              return { results };
+            }
             if (sql.includes("FROM devices ORDER BY")) {
               return { results: [...db.devices.values()] };
             }
@@ -497,4 +509,40 @@ test("remote query params and results are scrubbed after read and purged by sche
   db.queries.get(qid).completed_at = "2020-01-01T00:00:00.000Z";
   await worker.scheduled({}, env);
   assert.equal(db.queries.has(qid), false);
+});
+
+test("remote MCP exposes memory_list_groups with alias-to-name directory for active devices", async () => {
+  const db = new QueryFakeDB();
+  const adminToken = "a".repeat(40);
+  const activeId = "wxd_" + "1".repeat(24);
+  const revokedId = "wxd_" + "2".repeat(24);
+  db.devices.set(activeId, { id: activeId, name: "win-pc", token_hash: "h1", created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), revoked_at: null });
+  db.devices.set(revokedId, { id: revokedId, name: "old-pc", token_hash: "h2", created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), revoked_at: new Date().toISOString() });
+  db.groupNames.set(activeId, { names_json: JSON.stringify([{ alias: "g1", name: "通知群" }, { alias: "g2", name: "2026110班" }]), updated_at: new Date().toISOString() });
+  db.groupNames.set(revokedId, { names_json: JSON.stringify([{ alias: "g9", name: "已吊销群" }]), updated_at: new Date().toISOString() });
+  const env = { DB: db, ADMIN_API_TOKEN: adminToken };
+
+  const mcpCall = async (payload) => {
+    const res = await worker.fetch(new Request("https://example.test/mcp", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + adminToken, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }), env);
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  const list = await mcpCall({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  assert.ok(list.result.tools.some((t) => t.name === "memory_list_groups"));
+
+  const all = await mcpCall({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "memory_list_groups", arguments: {} } });
+  assert.deepEqual(all.result.structuredContent.groups_by_device, {
+    [activeId]: [{ alias: "g1", name: "通知群" }, { alias: "g2", name: "2026110班" }],
+  });
+
+  const single = await mcpCall({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "memory_list_groups", arguments: { device_id: activeId } } });
+  assert.deepEqual(single.result.structuredContent, {
+    device_id: activeId,
+    groups: [{ alias: "g1", name: "通知群" }, { alias: "g2", name: "2026110班" }],
+  });
 });

@@ -27,6 +27,16 @@ export function mcpToolDefinitions() {
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
     },
     {
+      name: "memory_list_groups",
+      description: "List synced authorized group aliases and display names (no chatroom IDs or messages). Call this before memory_submit_query when the user names a group.",
+      annotations: ro,
+      inputSchema: {
+        type: "object",
+        properties: { device_id: { type: "string", description: "Optional device ID filter." } },
+        additionalProperties: false,
+      },
+    },
+    {
       name: "memory_sync_overview",
       description: "Get recent auto-sync runs, failure reasons, and client versions (no chat bodies).",
       annotations: ro,
@@ -46,7 +56,7 @@ export function mcpToolDefinitions() {
         properties: {
           device_id: { type: "string" },
           tool: { type: "string", enum: ["search_messages", "group_stats", "recent_messages"] },
-          group_alias: { type: "string", minLength: 1, maxLength: 64 },
+          group_alias: { type: "string", minLength: 1, maxLength: 64, description: "Authorized group alias (e.g. g1, g2). Call memory_list_groups first to map a group name to its alias." },
           keyword: { type: "string", maxLength: 128 },
           hours: { type: "integer", minimum: 1, maximum: 168, default: 24 },
           ttl_seconds: { type: "integer", minimum: 10, maximum: MAX_QUERY_TTL_SECONDS, description: "Defaults to 120 seconds for group_stats and 45 for other tools." },
@@ -118,6 +128,35 @@ export async function handleMcpRpc(db, body, auditFn) {
         "SELECT id, name, created_at, last_seen_at, revoked_at FROM devices ORDER BY created_at DESC LIMIT 50"
       ).bind().all();
       data = { devices: (results || []).filter((d) => !d.revoked_at) };
+    } else if (name === "memory_list_groups") {
+      const deviceId = typeof args.device_id === "string" ? args.device_id.trim() : "";
+      const query = deviceId
+        ? db.prepare(
+            "SELECT wm_group_names.device_id, wm_group_names.names_json, wm_group_names.updated_at " +
+            "FROM wm_group_names JOIN devices ON devices.id = wm_group_names.device_id " +
+            "WHERE devices.revoked_at IS NULL AND wm_group_names.device_id = ? LIMIT 1"
+          ).bind(deviceId)
+        : db.prepare(
+            "SELECT wm_group_names.device_id, wm_group_names.names_json, wm_group_names.updated_at " +
+            "FROM wm_group_names JOIN devices ON devices.id = wm_group_names.device_id " +
+            "WHERE devices.revoked_at IS NULL LIMIT 100"
+          ).bind();
+      const { results } = await query.all();
+      const directory = Object.fromEntries(
+        (results || []).map((r) => {
+          let groups = [];
+          try {
+            const parsed = JSON.parse(r.names_json);
+            if (Array.isArray(parsed)) {
+              groups = parsed
+                .filter((g) => g && typeof g.alias === "string" && typeof g.name === "string")
+                .map((g) => ({ alias: g.alias, name: g.name }));
+            }
+          } catch {}
+          return [r.device_id, groups];
+        })
+      );
+      data = deviceId ? { device_id: deviceId, groups: directory[deviceId] || [] } : { groups_by_device: directory };
     } else if (name === "memory_sync_overview") {
       const limit = Math.min(50, Math.max(1, Number(args.limit || 10)));
       const { results } = await db.prepare(
