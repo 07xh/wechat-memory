@@ -65,9 +65,11 @@ def open_reader(app):
         field.pack(side="left", padx=(0, 8))
         return field
 
-    group = selector(list(groups), 16)
-    if app.group.get() in groups:
-        group.set(app.group.get())
+    from group_names import display_names
+    aliases = list(groups)
+    group = selector(display_names(app.config, groups), 20)
+    if hasattr(app, "group_alias") and app.group_alias() in groups:
+        group.current(aliases.index(app.group_alias()))
     span = selector(["24 小时", "3 天", "7 天", "30 天", "90 天", "365 天"], 9)
     kind = selector(list(TYPES), 9)
 
@@ -198,12 +200,12 @@ def open_reader(app):
                 kind.set("语音")
                 keyword.delete(0, "end")
             reset(None)
-            scope = (groups[group.get()], end - days * 86400, end, TYPES[kind.get()], keyword.get().strip())
+            scope = (groups[aliases[group.current()]], end - days * 86400, end, TYPES[kind.get()], keyword.get().strip())
         else:
             scope = state["scope"]
             if (
                 not scope
-                or (scope[0], scope[3], scope[4]) != (groups[group.get()], TYPES[kind.get()], keyword.get().strip())
+                or (scope[0], scope[3], scope[4]) != (groups[aliases[group.current()]], TYPES[kind.get()], keyword.get().strip())
                 or scope[2] - scope[1] != (1, 3, 7, 30, 90, 365)[span.current()] * 86400
             ):
                 status.set("筛选条件已变化，请先读取。")
@@ -232,7 +234,7 @@ def open_reader(app):
             op, scope, row, result = replies.get()
             state["busy"] = False
             if (
-                scope[0] != groups[group.get()]
+                scope[0] != groups[aliases[group.current()]]
                 or scope[3] != TYPES[kind.get()]
                 or scope[2] - scope[1] != (1, 3, 7, 30, 90, 365)[span.current()] * 86400
             ):

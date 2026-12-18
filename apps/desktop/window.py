@@ -45,6 +45,8 @@ LABELS = {
 }
 
 
+import group_names
+
 class Console:
     def __init__(self, root):
         self.root = root
@@ -135,6 +137,9 @@ class Console:
             variant="accent", height=28, font_size=8, bold=True, parent_bg_key="card_alt",
         )
         self.login_button.grid(row=0, column=1, sticky="ew", padx=(xs // 2, 0))
+
+        self._add_button(bind_btns, "同步群名", self.refresh_names, variant="glass", height=28,
+                         font_size=8, parent_bg_key="card_alt").grid(row=1,column=0,columnspan=2,sticky="ew",pady=(xs,0))
 
         # Config Section
         self._add_label(sb, text="本机配置", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8, "bold")).pack(anchor="w", pady=(0, xs))
@@ -416,6 +421,14 @@ class Console:
     def receive_status(self):
         while not self.responses.empty():
             gen, kind, result = self.responses.get()
+            if kind == "directory":
+                self.busy = False
+                if result:
+                    self.refresh()
+                    self.write(f"已同步 {result} 个群名。")
+                else:
+                    self.write("未能同步全部群名，请检查本机微信与云端授权。")
+                continue
             if kind == "login":
                 self.login_button.set_state(True)
                 self.write("已打开云端管理页，请在浏览器确认登录状态。" if result else "登录未完成，请检查网络和本机管理员授权。")
@@ -485,6 +498,25 @@ class Console:
             self.clear()
             self.refresh()
 
+    def group_alias(self):
+        i = self.group.current()
+        return self.aliases[i] if i >= 0 else ""
+
+    def refresh_names(self):
+        if not managed(self.config) or self.busy:
+            self.write("请在本机默认配置空闲时同步群名。")
+            return
+        if not messagebox.askyesno("同步群名", "将授权群名、代号和后续同步统计发送至私有云端？不包含群 ID 或消息正文。"):
+            return
+        self.busy = True
+        def worker():
+            try:
+                count = group_names.publish(self.config)
+            except Exception:
+                count = 0
+            self.responses.put((None, "directory", count))
+        threading.Thread(target=worker, daemon=True).start()
+
     def refresh(self):
         self.remote_stop.set()
         self.more = None
@@ -496,11 +528,12 @@ class Console:
         try:
             data = json.loads(self.config.read_text(encoding="utf-8-sig"))
             names = list(data["groups"])
-            self.group["values"] = names
+            self.aliases = names
+            self.group["values"] = group_names.display_names(self.config,data["groups"])
             self.group.current(0)
             if not managed(self.config):
                 self.remote_stop = start_remote(self.config, self.bus.put)
-            self.write("已加载群代号。请仅使用本人维护的配置，配置可启动本机程序。")
+            self.write("已加载授权群。请仅使用本人维护的配置，配置可启动本机程序。")
         except Exception:
             self.write("未加载有效配置。可先运行演示，无需登录。")
 
@@ -509,7 +542,7 @@ class Console:
             return
         paging = cmd == "next"
         if paging:
-            if not self.more or self.more[1:3] != (self.group.get(), self.keyword.get().strip()):
+            if not self.more or self.more[1:3] != (self.group_alias(), self.keyword.get().strip()):
                 self.write("没有下一页，或筛选条件已变化。")
                 return
             cmd, _, _, offset, end = self.more
@@ -581,14 +614,14 @@ class Console:
             args += [str(BASE / "connect.py"), "messages" if cmd == "older" else cmd, str(self.config)]
             if cmd in ("members", "stats", "search-groups"):
                 term = self.keyword.get().strip()
-                if not self.group.get() or (cmd == "search-groups" and not term):
+                if not self.group_alias() or (cmd == "search-groups" and not term):
                     self.write("请选择群，跨群搜索需输入关键词。")
                     return
-                self.params = (cmd, self.group.get(), term, offset, end)
-                args += ["--group=" + self.group.get(), "--keyword=" + term, "--end", str(end), "--offset", str(offset)]
+                self.params = (cmd, self.group_alias(), term, offset, end)
+                args += ["--group=" + self.group_alias(), "--keyword=" + term, "--end", str(end), "--offset", str(offset)]
                 self.more = None
             if cmd in ("messages", "older"):
-                group = self.group.get()
+                group = self.group_alias()
                 if not group or (cmd == "older" and (not self.page or self.page[0] != group)):
                     self.write("请先选择群读取最近消息，或当前时间范围已读完。")
                     return
@@ -599,10 +632,10 @@ class Console:
                 else:
                     self.page = None
             if cmd == "search":
-                if not self.keyword.get().strip() or not self.group.get():
+                if not self.keyword.get().strip() or not self.group_alias():
                     self.write("请选择群并输入关键词。")
                     return
-                args += ["--group=" + self.group.get(), "--keyword=" + self.keyword.get()]
+                args += ["--group=" + self.group_alias(), "--keyword=" + self.keyword.get()]
         self.busy = True
         self.state.set("运行中")
         self.write("开始执行  " + cmd)

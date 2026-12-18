@@ -394,7 +394,9 @@ async function listSyncRuns(request, env, requestId, url, deviceId = null) {
   const limit = limitFrom(url, 50);
   const result = deviceId === null
     ? await db.prepare(
-      "SELECT id, device_id, status, started_at, finished_at, client_version, error_code, created_at FROM sync_runs ORDER BY started_at DESC LIMIT ?"
+      "SELECT id, device_id, status, started_at, finished_at, client_version, error_code, created_at, " +
+      "(SELECT details_json FROM audit_events WHERE target_id=sync_runs.id AND action='sync.finished' LIMIT 1) AS summary_json " +
+      "FROM sync_runs ORDER BY started_at DESC LIMIT ?"
     ).bind(limit).all()
     : await db.prepare(
       "SELECT id, status, started_at, finished_at, client_version, error_code, created_at FROM sync_runs WHERE device_id = ? ORDER BY started_at DESC LIMIT ?"
@@ -423,11 +425,54 @@ async function startSyncRun(request, env, requestId) {
   }, 201);
 }
 
+function validateGroupRows(rows, directory) {
+  const invalid = () => { throw new HttpError(400, "invalid_groups", "群信息格式不正确"); };
+  if (!Array.isArray(rows) || rows.length > 100) invalid();
+  const seen = new Set();
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || typeof row.alias !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(row.alias) || seen.has(row.alias)) invalid();
+    seen.add(row.alias);
+    if (directory) {
+      assertOnlyKeys(row, ["alias","name"]);
+      if (typeof row.name !== "string" || !row.name.trim() || row.name.length > 160 ||
+          row.name.includes("@chatroom") || /[\x00-\x1f]/.test(row.name)) invalid();
+    } else {
+      assertOnlyKeys(row, ["alias","status","candidates","review"]);
+      if (!["ok","catching_up","failed"].includes(row.status) ||
+          ![row.candidates,row.review].every(n=>Number.isInteger(n) && n>=0 && n<=30000) ||
+          row.review > row.candidates) invalid();
+    }
+  }
+}
+
+async function saveGroupNames(request, env, requestId) {
+  const device = await requireDevice(request, env);
+  const db = dbFor(env);
+  const body = await readJson(request);
+  assertOnlyKeys(body, ["groups"]);
+  validateGroupRows(body.groups, true);
+  await db.prepare("INSERT INTO wm_group_names(device_id,names_json,updated_at) VALUES(?,?,?) " +
+    "ON CONFLICT(device_id) DO UPDATE SET names_json=excluded.names_json,updated_at=excluded.updated_at")
+    .bind(device.id,JSON.stringify(body.groups),new Date().toISOString()).run();
+  await audit(db,"device",device.id,"groups.updated","device",device.id,{count:body.groups.length});
+  return json(request,env,requestId,{ok:true,count:body.groups.length});
+}
+
+async function groupNames(request, env, requestId) {
+  await requireAdmin(request, env);
+  const rows = await dbFor(env).prepare("SELECT device_id,names_json FROM wm_group_names " +
+    "JOIN devices ON devices.id=wm_group_names.device_id WHERE revoked_at IS NULL LIMIT ?").bind(100).all();
+  return json(request,env,requestId,{ok:true,directory:Object.fromEntries(
+    rows.results.map(r=>[r.device_id,JSON.parse(r.names_json)]))});
+}
+
 async function finishSyncRun(request, env, requestId, runId) {
   const db = dbFor(env);
   const device = await requireDevice(request, env);
   const body = await readJson(request);
-  assertOnlyKeys(body, ["status", "errorCode"]);
+  assertOnlyKeys(body, ["status", "errorCode", "groups"]);
+  if (body.groups !== undefined) validateGroupRows(body.groups, false);
   const status = body.status;
   if (!["success", "failed", "cancelled"].includes(status)) {
     throw new HttpError(400, "invalid_sync_status", "status must be success, failed, or cancelled.");
@@ -450,7 +495,7 @@ async function finishSyncRun(request, env, requestId, runId) {
     if (!existing) throw new HttpError(404, "sync_run_not_found", "The sync run does not exist for this device.");
     throw new HttpError(409, "sync_run_already_finished", "The sync run is already finished.");
   }
-  await audit(db, "device", device.id, "sync.finished", "sync_run", runId, { status, errorCode });
+  await audit(db, "device", device.id, "sync.finished", "sync_run", runId, { status, errorCode, groups:body.groups });
   return json(request, env, requestId, { ok: true, syncRun: { id: runId, status, finishedAt: now, errorCode } });
 }
 
@@ -512,6 +557,8 @@ export async function handleRequest(request, env) {
     }
     const path = new URL(request.url).pathname;
     const method = request.method;
+    if (method === "POST" && path === "/v1/devices/me/group-names") return await saveGroupNames(request,env,requestId);
+    if (method === "GET" && path === "/v1/admin/group-names") return await groupNames(request,env,requestId);
     if (path.startsWith("/v1/console/")) {
       return await consoleAuth(request, env, requestId, path.slice("/v1/console/".length));
     }

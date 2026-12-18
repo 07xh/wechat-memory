@@ -82,6 +82,9 @@ def _run(path, now, runner, status, cloud):
         if cmd_name == "audit" and not config.get("ticktick") and not config.get("didaTokenFile") and not config.get("useExistingDidaDpapi"):
             cmd_name = "preview"
         allow_write = sync_mode == "sync_live" and config.get("confirmProductionWrite") is True
+        from group_names import labels
+        from cloud_link import scope
+        named = labels(path, groups) if (scope(path) or {}).get("groups") == groups else {}
         if jobs:
             cloud.begin()
         for (end, hours), indexes in jobs.items():
@@ -106,6 +109,10 @@ def _run(path, now, runner, status, cloud):
                 db.execute("INSERT OR REPLACE INTO coverage VALUES (?,?,?,?,?,?)",
                            (keys[i], end if ok else last, now, label,
                             result.get("candidates") if ok else None, result.get("review") if ok else None))
+                if names[i] in named:
+                    cloud.groups.append({"alias":names[i],"status":label,
+                        "candidates":result.get("candidates",0) if ok else 0,
+                        "review":result.get("review",0) if ok else 0})
                 outcomes.append(label)
         failed = outcomes.count("failed")
         skipped = len(keys) - len(outcomes)

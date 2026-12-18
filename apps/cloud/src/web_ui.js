@@ -1113,6 +1113,32 @@ export function renderManagementHtml() {
     .token-input { width: 100%; min-width: 180px; }
     .toolbar { width: 100%; }
   }
+
+.story{padding:24px 24px 18px;background:linear-gradient(112deg,var(--accent-soft),transparent 82%);border-bottom:1px solid var(--border)}
+.story h2{margin:0;font-size:21px;letter-spacing:.01em;line-height:1.5}
+.story p,.entry p{font-size:14px;line-height:1.75;color:var(--text-secondary);margin:5px 0 0}
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:16px 22px}
+.filters .select,.filters .input{width:auto;min-width:0;max-width:100%;flex:0 1 176px}
+.filters .input{flex:1 1 210px}
+.dayline{background:var(--bg-subtle);color:var(--text-secondary);font-size:13px;font-weight:600;padding:8px 24px}
+.entry{margin:0 24px;padding:16px 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:76px 1fr;gap:12px;overflow-wrap:anywhere}
+.entry time{font-size:13px;color:var(--text-secondary);font-variant-numeric:tabular-nums;padding-top:3px}
+.entry>div{min-width:0}
+.entry h3{display:flex;align-items:center;flex-wrap:wrap;gap:9px;font-size:15px;line-height:1.6;margin:0}
+.entry summary,.dir summary{cursor:pointer;color:var(--accent);font-size:13px;margin-top:9px}
+.entry details div,.dir div{color:var(--text-secondary);padding-top:6px;font-size:13px;overflow-wrap:anywhere}
+.group-report{background:var(--bg-subtle);border-radius:10px;padding:6px 14px;margin:12px 0}
+.group-report div{display:flex;justify-content:space-between;gap:6px 20px;flex-wrap:wrap;padding:8px 0;font-size:13px;border-bottom:1px solid var(--border)}
+.group-report div:last-child{border:0}
+.group-report span{color:var(--text-secondary)}
+.dir{margin:0 0 16px;line-height:1.6}
+#rq-res-json{font:inherit;font-size:14px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text);background:var(--bg-subtle)}
+#rq-res-id{overflow-wrap:anywhere}
+#view-remote .field{min-width:0}
+#view-remote .select{width:100%;min-width:0;text-overflow:ellipsis}
+@media(max-width:640px){.story,.filters{padding:16px}.entry{margin:0 16px;grid-template-columns:1fr;gap:5px}.dayline{padding:8px 16px}.entry time{font-size:12px}.filters .pill{padding:6px 9px}.story h2{font-size:19px}.filters .input,.filters .select{flex:1 1 100%}.form-grid{grid-template-columns:minmax(0,1fr)!important}}
+[hidden]{display:none!important}
+@media(max-width:640px){.toolbar{gap:6px}#session-note{font-size:11px;white-space:nowrap}.toolbar .btn{padding:0 9px}.toolbar .btn-icon{width:32px;padding:0}.toolbar #auto-btn{font-size:11px;padding:0 6px}.toolbar .token-box{width:100%;flex-basis:100%}.mobile-nav{gap:5px}.mobile-nav .pill{padding:6px 8px}}
 </style>
 </head>
 <body>
@@ -1130,7 +1156,7 @@ export function renderManagementHtml() {
       </div>
       <div>
         <div class="brand-title">微信记忆</div>
-        <div class="brand-sub">Cloud Control Plane</div>
+        <div class="brand-sub">微信与滴答清单</div>
       </div>
     </div>
 
@@ -1141,21 +1167,21 @@ export function renderManagementHtml() {
       </button>
       <button class="nav-btn" data-view="devices" onclick="switchView('devices')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2.5"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-        <span>设备与配对</span>
+        <span>我的设备</span>
         <span class="nav-count" id="nav-devices-count">0</span>
       </button>
       <button class="nav-btn" data-view="remote" onclick="switchView('remote')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        <span>远程查询</span>
+        <span>群查询</span>
       </button>
       <button class="nav-btn" data-view="runs" onclick="switchView('runs')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        <span>同步监控</span>
+        <span>同步记录</span>
         <span class="nav-count" id="nav-runs-count">0</span>
       </button>
       <button class="nav-btn" data-view="audit" onclick="switchView('audit')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <span>审计日志</span>
+        <span>操作记录</span>
         <span class="nav-count" id="nav-audit-count">0</span>
       </button>
     </nav>
@@ -1166,7 +1192,7 @@ export function renderManagementHtml() {
         <span id="conn-label">未连接会话</span>
       </div>
       <div id="last-sync-time">上次刷新：-</div>
-      <div>本机优先只读 · 云端仅存设备元数据、状态记录与显式远程查询</div>
+      <div>群名和检查结果可在已登录的设备上查看</div>
     </div>
   </aside>
 
@@ -1175,7 +1201,7 @@ export function renderManagementHtml() {
       <div class="topbar-left">
         <div>
           <h1 class="page-title">微信记忆 · 管理控制台</h1>
-          <div class="page-sub" id="view-subtitle">实时查看已绑定设备、同步状态与只读远程查询</div>
+          <div class="page-sub" id="view-subtitle">查看电脑是否在线，以及最近一次同步结果</div>
         </div>
       </div>
       <div class="toolbar">
@@ -1202,10 +1228,10 @@ export function renderManagementHtml() {
 
     <div class="mobile-nav" aria-label="移动端导航">
       <button class="pill active" data-view="overview" onclick="switchView('overview')">总览</button>
-      <button class="pill" data-view="devices" onclick="switchView('devices')">设备与配对</button>
-      <button class="pill" data-view="remote" onclick="switchView('remote')">远程查询</button>
-      <button class="pill" data-view="runs" onclick="switchView('runs')">同步监控</button>
-      <button class="pill" data-view="audit" onclick="switchView('audit')">审计日志</button>
+      <button class="pill" data-view="devices" onclick="switchView('devices')">我的设备</button>
+      <button class="pill" data-view="remote" onclick="switchView('remote')">群查询</button>
+      <button class="pill" data-view="runs" onclick="switchView('runs')">同步记录</button>
+      <button class="pill" data-view="audit" onclick="switchView('audit')">操作记录</button>
     </div>
 
     <main class="content">
@@ -1231,17 +1257,17 @@ export function renderManagementHtml() {
             <div class="kpi-foot" id="kpi-devices-sub">等待加载设备列表</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-head"><span>近期同步</span><span class="badge badge-info">状态上报</span></div>
+            <div class="kpi-head"><span>近期同步</span><span class="badge badge-info">最近记录</span></div>
             <div class="kpi-val" id="kpi-runs">-</div>
             <div class="kpi-foot" id="kpi-runs-sub">成功率 -</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-head"><span>异常 / 需重试</span><span class="badge badge-err" id="kpi-failed-pill">监控中</span></div>
+            <div class="kpi-head"><span>未完成的同步</span><span class="badge badge-err" id="kpi-failed-pill">监控中</span></div>
             <div class="kpi-val" id="kpi-failed">-</div>
             <div class="kpi-foot" id="kpi-failed-sub">最近 20 条记录</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-head"><span>审计事件</span><span class="badge badge-muted">只读留痕</span></div>
+            <div class="kpi-head"><span>主要操作</span><span class="badge badge-muted">不含报到</span></div>
             <div class="kpi-val" id="kpi-audit">-</div>
             <div class="kpi-foot" id="kpi-audit-sub">最近操作记录</div>
           </div>
@@ -1250,7 +1276,7 @@ export function renderManagementHtml() {
         <div class="two-col">
           <div class="card">
             <div class="card-head">
-              <div class="card-title-wrap"><h2 class="card-title">已登记设备</h2></div>
+              <div class="card-title-wrap"><h2 class="card-title">已绑定的电脑</h2></div>
               <div style="display:flex;gap:8px">
                 <button class="btn btn-secondary btn-sm" type="button" onclick="createPairCode()">生成配对码</button>
                 <button class="btn btn-secondary btn-sm" type="button" onclick="switchView('devices')">管理全部</button>
@@ -1266,7 +1292,7 @@ export function renderManagementHtml() {
             <div class="card-body flush">
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>设备</th><th>最近心跳</th><th>状态</th></tr></thead>
+                  <thead><tr><th>设备</th><th>最近在线</th><th>状态</th></tr></thead>
                   <tbody id="overview-devices-body"><tr><td colspan="3" class="empty">连接后显示设备状态</td></tr></tbody>
                 </table>
               </div>
@@ -1309,7 +1335,7 @@ export function renderManagementHtml() {
           <div class="card-body flush">
             <div class="table-wrap">
               <table>
-                <thead><tr><th>设备名称</th><th>设备 ID</th><th>创建时间</th><th>最近心跳</th><th>状态</th><th>操作</th></tr></thead>
+                <thead><tr><th>设备名称</th><th>设备 ID</th><th>创建时间</th><th>最近在线</th><th>状态</th><th>操作</th></tr></thead>
                 <tbody id="devices-body"><tr><td colspan="6" class="empty">暂无数据</td></tr></tbody>
               </table>
             </div>
@@ -1321,12 +1347,12 @@ export function renderManagementHtml() {
       <section class="view" id="view-remote">
         <div class="card">
           <div class="card-head">
-            <div class="card-title-wrap"><h2 class="card-title">实时远程只读查询</h2></div>
-            <span class="badge badge-info">经由 /mcp 下发至在线工作台</span>
+            <div class="card-title-wrap"><h2 class="card-title">查询微信群</h2></div>
+            <span class="badge badge-info">由电脑读取</span>
           </div>
           <div class="card-body">
-            <fieldset disabled id="wm-policy">
-              <legend>目标设备的云端查询权限</legend>
+            <details class="dir" id="directory"></details><fieldset disabled id="wm-policy">
+              <legend>允许这台电脑回答哪些查询</legend>
               <label><input type="checkbox" value="group_stats">群统计</label>
               <label><input type="checkbox" value="recent_messages">最近消息</label>
               <label><input type="checkbox" value="search_messages">关键词搜索</label>
@@ -1335,20 +1361,20 @@ export function renderManagementHtml() {
             </fieldset>
             <form class="form-grid" onsubmit="runRemoteQuery(event)">
               <div class="field">
-                <label for="rq-device">目标设备</label>
+                <label for="rq-device">读取消息的电脑</label>
                 <select id="rq-device" class="select"></select>
               </div>
               <div class="field">
-                <label for="rq-tool">只读工具</label>
+                <label for="rq-tool">查询内容</label>
                 <select id="rq-tool" class="select" onchange="toggleKeywordField()">
-                  <option value="group_stats">group_stats（群统计）</option>
-                  <option value="recent_messages">recent_messages（最近消息）</option>
-                  <option value="search_messages">search_messages（关键词搜索）</option>
+                  <option value="group_stats">群消息统计</option>
+                  <option value="recent_messages">最近消息</option>
+                  <option value="search_messages">关键词搜索</option>
                 </select>
               </div>
               <div class="field">
-                <label for="rq-group">群代号（如 g1）</label>
-                <select id="rq-group" class="select"><option>g1</option><option>g2</option><option>g3</option><option>g4</option><option>g5</option></select>
+                <label for="rq-group">微信群</label>
+                <select id="rq-group" class="select"></select><input class="input" id="manual-alias" hidden placeholder="输入本机群代号" aria-label="本机群代号">
               </div>
               <div class="field">
                 <label for="rq-hours">时间范围（小时）</label>
@@ -1359,7 +1385,7 @@ export function renderManagementHtml() {
                 <input id="rq-keyword" class="input" placeholder="输入关键词">
               </div>
               <div class="field">
-                <button class="btn" id="rq-submit" type="submit">执行远程查询</button>
+                <button class="btn" id="rq-submit" type="submit">开始查询</button>
               </div>
             </form>
 
@@ -1367,7 +1393,7 @@ export function renderManagementHtml() {
               <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
                 <div style="display:flex;align-items:center;gap:8px">
                   <strong id="rq-res-title">查询结果</strong>
-                  <span class="badge badge-info" id="rq-res-badge">pending</span>
+                  <span class="badge badge-info" id="rq-res-badge">等待响应</span>
                 </div>
                 <span class="mono muted" id="rq-res-id"></span>
               </div>
@@ -1380,44 +1406,30 @@ export function renderManagementHtml() {
 
       <!-- VIEW: SYNC RUNS -->
       <section class="view" id="view-runs">
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title-wrap"><h2 class="card-title">同步状态与异常监控</h2></div>
-            <div class="pills" id="runs-filter">
-              <button class="pill active" type="button" onclick="setRunFilter('all', this)">全部</button>
-              <button class="pill" type="button" onclick="setRunFilter('success', this)">成功</button>
-              <button class="pill" type="button" onclick="setRunFilter('failed', this)">失败</button>
-              <button class="pill" type="button" onclick="setRunFilter('running', this)">运行中</button>
-            </div>
-          </div>
-          <div class="card-body flush">
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>开始时间</th><th>设备</th><th>耗时</th><th>状态</th><th>客户端版本</th><th>错误码</th></tr></thead>
-                <tbody id="runs-body"><tr><td colspan="6" class="empty">暂无同步记录</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- VIEW: AUDIT -->
-      <section class="view" id="view-audit">
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title-wrap"><h2 class="card-title">操作审计日志</h2></div>
-            <input id="audit-search" class="input" placeholder="筛选动作、来源或目标 ID..." oninput="renderAudit()" style="width:248px;height:33px;border-radius:999px">
-          </div>
-          <div class="card-body flush">
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>时间</th><th>来源</th><th>动作</th><th>目标 ID</th></tr></thead>
-                <tbody id="audit-body"><tr><td colspan="4" class="empty">暂无审计记录</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
+  <div class="card">
+    <div class="story" id="run-summary" aria-live="polite">登录后查看最近的同步结果</div>
+    <div class="filters" id="runs-filter">
+      <button class="pill active" type="button" onclick="setRunFilter('all',this)">全部记录</button>
+      <button class="pill" type="button" onclick="setRunFilter('failed',this)">需要留意</button>
+      <button class="pill" type="button" onclick="setRunFilter('success',this)">已完成</button>
+      <button class="pill" type="button" onclick="setRunFilter('running',this)">进行中</button>
+    </div>
+    <div id="runs-body"></div>
+  </div>
+</section>
+<section class="view" id="view-audit">
+  <div class="card">
+    <div class="story"><h2>最近发生了什么</h2><p id="audit-hint">按时间从新到旧排列</p></div>
+    <div class="filters">
+      <select id="event-kind" class="select" aria-label="记录类型" onchange="renderAudit()">
+        <option value="important">主要操作</option><option>同步</option><option>群查询</option>
+        <option>设备与权限</option><option>自动报到</option><option value="all">全部记录</option>
+      </select>
+      <input id="audit-search" class="input" placeholder="搜索设备、操作或结果" aria-label="搜索记录" oninput="renderAudit()">
+    </div>
+    <div id="audit-body"></div>
+  </div>
+</section>
     </main>
   </div>
 </div>
@@ -1463,11 +1475,11 @@ const state = {
 };
 
 const VIEW_SUBTITLES = {
-  overview: '实时查看已绑定设备、同步状态与只读远程查询',
+  overview: '查看电脑是否在线，以及最近一次同步结果',
   devices: '管理已配对的 Windows 设备并生成一次性配对码',
-  remote: '向在线工作台下发受限只读查询并实时查看结果',
-  runs: '追踪各设备只读同步状态上报与错误码',
-  audit: '查看控制面设备配对、心跳与远程查询操作留痕',
+  remote: '选择微信群，查看统计或查找消息',
+  runs: '查看每次检查了哪些群、发现了多少候选待办',
+  audit: '查看设备绑定、权限变更和群查询记录',
 };
 
 function toggleTheme() {
@@ -1496,6 +1508,7 @@ function switchView(name) {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === name));
   document.getElementById('view-subtitle').textContent = VIEW_SUBTITLES[name] || '';
+  document.querySelector('.page-title').textContent = ({overview:'微信记忆 · 管理控制台',devices:'我的设备',remote:'群查询',runs:'同步记录',audit:'操作记录'})[name];
 }
 
 function toast(msg, kind = 'info') {
@@ -1530,7 +1543,7 @@ function fmtTime(iso) {
 }
 
 function fmtRelative(iso) {
-  if (!iso) return '从未心跳';
+  if (!iso) return '尚未连接';
   const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
   if (diff < 15) return '刚刚';
   if (diff < 60) return diff + ' 秒前';
@@ -1548,8 +1561,8 @@ function fmtDuration(startIso, endIso) {
   if (!startIso || !endIso) return '-';
   const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
   if (Number.isNaN(ms) || ms < 0) return '-';
-  if (ms < 1000) return ms + ' ms';
-  return (ms / 1000).toFixed(1) + ' s';
+  if (ms < 1000) return ms + ' 毫秒';
+  return (ms / 1000).toFixed(1) + ' 秒';
 }
 
 function deviceLabel(id) {
@@ -1577,29 +1590,29 @@ function renderDevices() {
   const online = active.filter(isOnline);
   document.getElementById('kpi-devices').textContent = active.length;
   document.getElementById('kpi-online-pill').textContent = '在线 ' + online.length;
-  document.getElementById('kpi-devices-sub').textContent = '总登记 ' + state.devices.length + ' 台 · 已吊销 ' + (state.devices.length - active.length) + ' 台';
+  document.getElementById('kpi-devices-sub').textContent = '总登记 ' + state.devices.length + ' 台 · 已解绑 ' + (state.devices.length - active.length) + ' 台';
   document.getElementById('nav-devices-count').textContent = active.length;
 
   const ovRows = state.devices.slice(0, 6).map(d => {
     const statusBadge = d.revoked_at
-      ? '<span class="badge badge-err">已吊销</span>'
+      ? '<span class="badge badge-err">已解绑</span>'
       : isOnline(d)
         ? '<span class="badge badge-ok">在线</span>'
         : '<span class="badge badge-warn">离线</span>';
-    return '<tr><td><strong>' + esc(d.name) + '</strong><div class="mono muted">' + esc(d.id) + '</div></td><td>' + esc(fmtRelative(d.last_seen_at)) + '<div class="muted" style="font-size:11px">' + esc(fmtTime(d.last_seen_at)) + '</div></td><td>' + statusBadge + '</td></tr>';
+    return '<tr><td><strong>' + esc(d.name) + '</strong></td><td>' + esc(fmtRelative(d.last_seen_at)) + '<div class="muted" style="font-size:11px">' + esc(fmtTime(d.last_seen_at)) + '</div></td><td>' + statusBadge + '</td></tr>';
   }).join('');
   document.getElementById('overview-devices-body').innerHTML = ovRows || '<tr><td colspan="3" class="empty">暂无已绑定设备</td></tr>';
 
   const fullRows = state.devices.map(d => {
     const statusBadge = d.revoked_at
-      ? '<span class="badge badge-err">已吊销</span>'
+      ? '<span class="badge badge-err">已解绑</span>'
       : isOnline(d)
-        ? '<span class="badge badge-ok">在线轮询</span>'
-        : '<span class="badge badge-warn">已登记</span>';
+        ? '<span class="badge badge-ok">在线</span>'
+        : '<span class="badge badge-warn">暂时离线</span>';
     const action = d.revoked_at
       ? '<span class="muted">-</span>'
-      : '<button class="btn btn-danger btn-sm" type="button" data-revoke="' + esc(d.id) + '">吊销</button>';
-    return '<tr><td><strong>' + esc(d.name) + '</strong></td><td><span class="code-pill">' + esc(d.id) + '</span></td><td class="mono">' + esc(fmtTime(d.created_at)) + '</td><td>' + esc(fmtRelative(d.last_seen_at)) + '<div class="mono muted" style="font-size:11px">' + esc(fmtTime(d.last_seen_at)) + '</div></td><td>' + statusBadge + '</td><td>' + action + '</td></tr>';
+      : '<button class="btn btn-danger btn-sm" type="button" data-revoke="' + esc(d.id) + '">解除绑定</button>';
+    return '<tr><td><strong>' + esc(d.name) + '</strong></td><td><details><summary>查看编号</summary>' + esc(d.id) + '</details></td><td class="mono">' + esc(fmtTime(d.created_at)) + '</td><td>' + esc(fmtRelative(d.last_seen_at)) + '<div class="mono muted" style="font-size:11px">' + esc(fmtTime(d.last_seen_at)) + '</div></td><td>' + statusBadge + '</td><td>' + action + '</td></tr>';
   }).join('');
   document.getElementById('devices-body').innerHTML = fullRows || '<tr><td colspan="6" class="empty">暂无已绑定设备</td></tr>';
 
@@ -1607,16 +1620,61 @@ function renderDevices() {
   const prev = sel.value;
   sel.innerHTML = active.map(d => '<option value="' + esc(d.id) + '">' + esc(d.name) + (isOnline(d) ? ' (在线)' : ' (离线)') + '</option>').join('') || '<option value="">无可用设备</option>';
   if (prev && active.some(d => d.id === prev)) sel.value = prev;
-  if (sel.value !== loadedDevice) loadPolicy();
+  updateGroups();
+  if(sel.value!==loadedDevice)loadPolicy();
 }
 
+const labels={success:'已完成',completed:'已完成',failed:'未完成',running:'同步中',cancelled:'已取消',claimed:'电脑处理中',pending:'等待电脑响应',expired:'已过期',late:'未收到结果',ok:'已检查',catching_up:'正在补查'};
+const toolsCN={group_stats:'群消息统计',recent_messages:'最近消息',search_messages:'关键词搜索',list_resources:'文件列表'};
 function statusPill(status) {
-  if (status === 'success' || status === 'completed') return '<span class="badge badge-ok">' + esc(status) + '</span>';
-  if (status === 'failed') return '<span class="badge badge-err">' + esc(status) + '</span>';
-  if (status === 'running' || status === 'claimed') return '<span class="badge badge-info">' + esc(status) + '</span>';
-  return '<span class="badge badge-warn">' + esc(status) + '</span>';
+  const tone=({success:'ok',completed:'ok',failed:'err',running:'info',claimed:'info'})[status]||'warn';
+  return '<span class="badge badge-'+tone+'">'+esc(labels[status]||'待确认')+'</span>';
 }
-
+function parseInfo(raw){try{return JSON.parse(raw||'{}')||{}}catch{return {}}}
+function byId(id){return document.getElementById(id)}
+function groupsOf(id){return state.directory?.[id]||[]}
+function nameFor(id,alias){return groupsOf(id).find(g=>g.alias===alias)?.name||alias}
+function updateGroups(){
+  const select=byId('rq-group'), id=byId('rq-device').value, prev=select.value;
+  const groups=groupsOf(id);
+  select.replaceChildren();
+  for(const g of groups){
+    const duplicate=groups.filter(other=>other.name===g.name).length>1;
+    select.add(new Option(g.name+(duplicate?'（'+g.alias+'）':''),g.alias));
+  }
+  if(groups.some(g=>g.alias===prev))select.value=prev;
+  byId('manual-alias').hidden=!!groups.length;
+  select.hidden=!groups.length;
+  byId('directory').innerHTML=groups.length?'<summary>已授权的 '+groups.length+' 个群 · 查看名称对照</summary>'+
+    groups.map(g=>'<div>'+esc(g.name)+'　'+esc(g.alias)+'</div>').join(''):'<p>这台电脑还没上传群名。请在工作台点「同步群名」，也可以先输入代号。</p>';
+}
+function stream(id,rows,empty){
+  const open=new Set(Array.from(byId(id).querySelectorAll('details[open]'),x=>x.dataset.id));
+  let last='';
+  byId(id).innerHTML=rows.map(r=>{
+    const d=new Date(r.time);
+    const day=d.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
+    const header=last===day?'':'<div class="dayline">'+esc(day)+'</div>';
+    last=day;
+    return header+'<article class="entry"><time>'+esc(d.toLocaleTimeString('zh-CN',{hour12:false}))+'</time><div><h3>'+r.pill+esc(r.title)+'</h3><p>'+esc(r.note)+'</p>'+(r.extra||'')+
+    '<details data-id="'+esc(r.id)+'" '+(open.has(r.id)?'open':'')+'><summary>技术详情</summary><div>'+esc(r.detail)+'</div></details></div></article>';
+  }).join('')||'<div class="empty">'+esc(empty)+'</div>';
+}
+function runState(r){return r.status==='running' && Date.now()-Date.parse(r.started_at)>900000?'late':r.status}
+function runInfo(r){
+  const status=runState(r);
+  const rows=parseInfo(r.summary_json).groups||[];
+  const n=rows.filter(g=>g.status==='ok').length;
+  const candidates=rows.reduce((a,b)=>a+b.candidates,0);
+  const review=rows.reduce((a,b)=>a+b.review,0);
+  const reasons={local_partial:'部分群没有读完，下次会继续检查。',local_failed:'本轮读取或滴答对账未完成，请在工作台点「检查连接」。',local_error:'本机程序运行异常，请检查工作台配置和网络。'};
+  const note=({success:rows.length?'检查完成 '+n+' / '+rows.length+' 个群，发现 '+candidates+' 条候选，其中 '+review+' 条需要复核。':'电脑已报告成功。此记录没有分群明细，无法判断新增了几条待办。',
+    running:'电脑正在检查微信和滴答清单，稍后刷新查看结果。',late:'启动超过 15 分钟，仍未收到结束报告。请检查电脑是否在线。',failed:reasons[r.error_code]||'请在本机检查微信和滴答连接，确认网络可用。',cancelled:'本轮已取消，请查看后续记录。'})[status]||'暂时无法判断结果。';
+  const name=deviceLabel(r.device_id);
+  const extra=rows.length?'<div class="group-report">'+rows.map(g=>'<div><b>'+esc(nameFor(r.device_id,g.alias))+'</b><span>'+esc(g.status==='failed'?'未读完，等待重试':(labels[g.status]||'待确认')+' · '+g.candidates+' 条候选 · '+g.review+' 条待复核')+'</span></div>').join('')+'</div>':'';
+  return {time:r.started_at,id:r.id,status,pill:statusPill(status),title:name+' · '+(r.finished_at?'用时 '+fmtDuration(r.started_at,r.finished_at):'微信同步'),note,extra,
+    detail:['同步编号 '+r.id,'客户端 '+(r.client_version||'未知'),r.error_code?'错误码 '+r.error_code:''].filter(Boolean).join(' · ')};
+}
 function setRunFilter(filter, btn) {
   state.runFilter = filter;
   document.querySelectorAll('#runs-filter .pill').forEach(p => p.classList.remove('active'));
@@ -1626,7 +1684,7 @@ function setRunFilter(filter, btn) {
 
 function renderRuns() {
   const total = state.runs.length;
-  const failed = state.runs.filter(r => r.status === 'failed').length;
+  const failed = state.runs.filter(r => ['failed','late'].includes(runState(r))).length;
   const success = state.runs.filter(r => r.status === 'success').length;
   const rate = total ? Math.round((success / total) * 100) + '%' : '-';
   document.getElementById('kpi-runs').textContent = total;
@@ -1637,30 +1695,63 @@ function renderRuns() {
   document.getElementById('nav-runs-count').textContent = total;
 
   const ovRows = state.runs.slice(0, 6).map(r =>
-    '<tr><td class="mono">' + esc(fmtTime(r.started_at)) + '</td><td>' + esc(deviceLabel(r.device_id)) + '</td><td>' + statusPill(r.status) + '</td></tr>'
+    '<tr><td class="mono">' + esc(fmtTime(r.started_at)) + '</td><td>' + esc(deviceLabel(r.device_id)) + '</td><td>' + statusPill(runState(r)) + '</td></tr>'
   ).join('');
   document.getElementById('overview-runs-body').innerHTML = ovRows || '<tr><td colspan="3" class="empty">暂无同步记录</td></tr>';
 
-  const list = state.runFilter === 'all' ? state.runs : state.runs.filter(r => r.status === state.runFilter);
-  const fullRows = list.slice(0, 50).map(r =>
-    '<tr><td class="mono">' + esc(fmtTime(r.started_at)) + '</td><td><strong>' + esc(deviceLabel(r.device_id)) + '</strong><div class="mono muted" style="font-size:11px">' + esc(r.device_id) + '</div></td><td class="mono">' + esc(fmtDuration(r.started_at, r.finished_at)) + '</td><td>' + statusPill(r.status) + '</td><td><span class="code-pill">' + esc(r.client_version || '-') + '</span></td><td class="mono" style="color:var(--err)">' + esc(r.error_code || '-') + '</td></tr>'
-  ).join('');
-  document.getElementById('runs-body').innerHTML = fullRows || '<tr><td colspan="6" class="empty">当前筛选条件下暂无记录</td></tr>';
+  const runs=state.runs.map(runInfo);
+  const latest=runs[0];
+  byId('run-summary').innerHTML=latest?'<h2>最近一次同步'+esc(({success:'已完成',running:'进行中',failed:'未完成',late:'缺少结果',cancelled:'已取消'})[latest.status]||'')+'</h2><p>'+esc(fmtTime(latest.time)+' · '+latest.note)+'</p><p>候选是从群消息里找出的可能待办。实际新增和完成情况请以滴答清单为准。</p>':'<h2>尚无同步记录</h2><p>请确认电脑已登录、联网并开启定时任务。</p>';
+  const list=runs.filter(r=>state.runFilter==='all'||r.status===state.runFilter||(state.runFilter==='failed'&&r.status==='late'));
+  stream('runs-body',list,'没有符合条件的同步记录');
+  byId('kpi-failed-sub').textContent='最近 '+total+' 次同步';
 }
-
-function renderAudit() {
-  document.getElementById('kpi-audit').textContent = state.audits.length;
-  document.getElementById('nav-audit-count').textContent = state.audits.length;
-  const q = (document.getElementById('audit-search').value || '').trim().toLowerCase();
-  const list = q
-    ? state.audits.filter(e => (e.action + ' ' + e.actor_type + ' ' + e.target_id).toLowerCase().includes(q))
-    : state.audits;
-  const rows = list.slice(0, 60).map(e =>
-    '<tr><td class="mono">' + esc(fmtTime(e.created_at)) + '</td><td><span class="badge badge-muted">' + esc(e.actor_type) + '</span></td><td><span class="code-pill">' + esc(e.action) + '</span></td><td class="mono">' + esc(e.target_id || '-') + '</td></tr>'
-  ).join('');
-  document.getElementById('audit-body').innerHTML = rows || '<tr><td colspan="4" class="empty">暂无匹配审计记录</td></tr>';
+function eventInfo(e){
+  const d=parseInfo(e.details_json);
+  const pair=state.audits.find(x=>x.target_id===e.target_id&&x.action==='remote_query.submitted');
+  const meta=parseInfo(pair?.details_json);
+  const actor=state.devices.find(x=>x.id===e.actor_id||x.id===d.deviceId||x.id===meta.deviceId||x.id===e.target_id);
+  const who=actor?.name||(e.actor_type==='admin'?'管理员':'本机程序');
+  const query=toolsCN[meta.tool]||'群消息';
+  const map={
+    'sync.started':['同步','开始检查微信群','电脑开始读取授权范围内的消息。'],
+    'sync.finished':['同步',d.status==='success'?'本次同步完成':'本次同步'+(labels[d.status]||'结束'),'可在「同步记录」中查看这次检查的结果。'],
+    'control.reported':['自动报到','电脑向云端报到','后台自动更新设备状态，无需手动操作。'],
+    'control.policy_updated':['设备与权限','更改了同步设置','电脑下次连接时可获取新设置。'],
+    'control.run_requested':['同步','请求电脑同步','等待电脑接收请求。'],
+    'device.paired':['设备与权限','已绑定电脑','此电脑已获得设备授权。'],
+    'device.revoked':['设备与权限','已解除电脑绑定','这台电脑的旧授权已失效。'],
+    'device.self_revoked':['设备与权限','电脑已主动解绑','需要重新配对才能连接。'],
+    'pairing_code.created':['设备与权限','生成了配对码','只有新设备完成配对后才算绑定。'],
+    'pairing_code.revoked':['设备与权限','配对码已作废','此码无法再用于绑定。'],
+    'remote.tools_updated':['设备与权限','更新了群查询权限',(d.tools||[]).length?'允许查询：'+d.tools.map(t=>toolsCN[t]||'其他').join('、'):'所有查询已关闭。'],
+    'remote_query.submitted':['群查询','请求查询'+query,'已发送给电脑，等待处理。'],
+    'remote_query.completed':['群查询',query+(d.updated===false?'未接受结果':d.status==='completed'?'查询完成':'查询未完成'),d.updated===false?'请求可能已过期，请重新查询。':d.status==='completed'?'电脑已返回结果。这里不显示聊天正文。':'请检查群授权、查询权限和电脑网络。'],
+    'remote_query.cancelled':['群查询',d.cancelled?'取消了群查询':'查询未能取消','查看查询页了解当前进度。'],
+    'groups.updated':['设备与权限','已同步群名','更新了 '+Number(d.count)+' 个授权群的显示名称。'],
+    'snapshot.reviewed':['同步','完成了本地对账','对账不会创建新待办。']
+  };
+  const [type,title,note]=map[e.action]||['其他','设备状态有更新','展开技术详情查看事件代号。'];
+  return {time:e.created_at,id:e.id,type,title,note:who+' · '+note,pill:'<span class="badge badge-muted">'+type+'</span>',
+    detail:[e.action,e.actor_type,e.target_id,d.errorCode].filter(Boolean).join(' · ')};
 }
-
+function renderAudit(){
+  const all=state.audits.map(eventInfo);
+  byId('nav-audit-count').textContent=byId('kpi-audit').textContent=all.filter(x=>x.type!=='自动报到').length;
+  const q=byId('audit-search').value.trim().toLowerCase(), kind=byId('event-kind').value;
+  const list=all.filter(x=>(kind==='all'||(kind==='important'?x.type!=='自动报到':x.type===kind))&&[x.title,x.note,x.detail,x.type].join(' ').toLowerCase().includes(q));
+  const hidden=all.filter(x=>x.type==='自动报到').length;
+  byId('audit-hint').textContent='最近 '+all.length+' 条中显示 '+list.length+' 条'+(kind==='important'&&hidden?'，已收起 '+hidden+' 条自动报到。选择「全部记录」可查看。':'。');
+  stream('audit-body',list,'没有匹配的操作，请尝试其他筛选条件');
+}
+function queryResult(data){
+  if(data.status!=='completed')return data.status==='expired'?'查询已过期，请确认电脑在线后重试。':data.status==='cancelled'?'查询已取消。':'查询未完成。请检查群授权和本机微信连接。';
+  const result=data.result||{};
+  if(result['消息总数']!==undefined)return '时间范围内共 '+result['消息总数']+' 条消息';
+  const rows=result.items||[];
+  if(!rows.length)return result.truncated?'内容太长，请缩短查询时间。':'这个时段没有符合条件的消息。';
+  return '共找到 '+result.count+' 条，显示 '+rows.length+' 条\n\n'+rows.map(m=>[m['时间']||fmtTime(m.ts*1000),m['发送人']||m.sender||'未知发送人'].join('  ')+'\n'+(m['内容']||m.text||'非文字消息')).join('\n\n');
+}
 const policyBox = document.getElementById('wm-policy');
 const target = document.getElementById('rq-device');
 let loadedDevice = '';
@@ -1678,7 +1769,8 @@ async function loadPolicy() {
     policyBox.disabled = false;
   } catch (e) { toast(e.message, 'err'); }
 }
-target.addEventListener('change', loadPolicy);
+target.addEventListener('change',loadPolicy);
+target.addEventListener('change',updateGroups);
 
 async function savePolicy() {
   const id = target.value;
@@ -1704,11 +1796,13 @@ async function connect(silent = false) {
   btn.disabled = true;
   try {
     if(inputTok) await api('/v1/console/login',{method:'POST',headers:{Authorization:'Bearer '+inputTok},body:'{}'});
-    const [devs, runs, audits] = await Promise.all([
+    const [devs, runs, audits, names] = await Promise.all([
       api('/v1/admin/devices'),
       api('/v1/admin/sync-runs'),
       api('/v1/admin/audit'),
+      api('/v1/admin/group-names'),
     ]);
+    state.directory = names.directory || {};
     state.devices = devs.devices || [];
     state.runs = runs.syncRuns || [];
     state.audits = audits.events || [];
@@ -1717,7 +1811,7 @@ async function connect(silent = false) {
     document.querySelector('#connect-btn span').textContent='刷新';
     document.getElementById('session-note').hidden=false;
     document.getElementById('auth-banner').style.display = 'none';
-    setConnStatus(true, '控制面已连接');
+    setConnStatus(true, '已登录');
     document.getElementById('last-sync-time').textContent = '上次刷新：' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
     renderDevices();
     renderRuns();
@@ -1794,7 +1888,7 @@ document.getElementById('modal-confirm-btn').addEventListener('click', async () 
   closeModal();
   try {
     await api('/v1/admin/devices/' + encodeURIComponent(id) + '/revoke', { method: 'POST', body: '{}' });
-    toast('设备已吊销', 'ok');
+    toast('设备已解绑', 'ok');
     connect(true);
   } catch (err) {
     toast(err.message, 'err');
@@ -1810,7 +1904,8 @@ async function runRemoteQuery(ev) {
   ev.preventDefault();
   const device_id = document.getElementById('rq-device').value;
   const tool = document.getElementById('rq-tool').value;
-  const group_alias = document.getElementById('rq-group').value.trim();
+  const group_alias = byId('rq-group').hidden ? byId('manual-alias').value.trim() : byId('rq-group').value;
+  if(!group_alias){toast('请先选择一个群','err');return}
   const hours = Number(document.getElementById('rq-hours').value) || 24;
   const keyword = document.getElementById('rq-keyword').value.trim();
   if (!device_id) { toast('请先连接并选择可用设备', 'err'); return; }
@@ -1824,8 +1919,9 @@ async function runRemoteQuery(ev) {
   panel.style.display = 'block';
   viz.innerHTML = '';
   badge.className = 'badge badge-info';
-  badge.textContent = 'submitting';
-  jsonEl.textContent = '正在提交远程查询...';
+  byId('rq-res-title').textContent=(nameFor(device_id,group_alias)||'本群')+' · '+toolsCN[tool];
+  badge.textContent='提交中';
+  jsonEl.textContent = '正在提交群查询...';
 
   try {
     const args = { device_id, tool, group_alias, hours };
@@ -1834,12 +1930,13 @@ async function runRemoteQuery(ev) {
       method: 'POST',
       body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: 'memory_submit_query', arguments: args } }),
     });
+    if(sub?.result?.isError)throw new Error('未能发起查询，请检查该设备对应的查询开关。');
     const subData = sub?.result?.structuredContent || JSON.parse(sub?.result?.content?.[0]?.text || '{}');
     const qid = subData.query_id || subData.id;
     if (!qid) throw new Error(sub.error?.message || subData.error || '无法提交查询，请检查功能权限');
-    document.getElementById('rq-res-id').textContent = qid || '';
-    badge.textContent = subData.status || 'pending';
-    jsonEl.textContent = '等待本地工作台认领并执行...';
+    byId('rq-res-id').textContent='最近 '+hours+' 小时';
+    badge.textContent = labels[subData.status] || '等待处理';
+    jsonEl.textContent = '等待电脑返回结果…';
 
     for (let i = 0; i < 15; i++) {
       await new Promise(r => setTimeout(r, 2000));
@@ -1848,10 +1945,10 @@ async function runRemoteQuery(ev) {
         body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: 'memory_get_query_result', arguments: { query_id: qid } } }),
       });
       const data = poll?.result?.structuredContent || JSON.parse(poll?.result?.content?.[0]?.text || '{}');
-      badge.textContent = data.status || 'pending';
+      badge.textContent = labels[data.status] || '等待处理';
       if (['completed', 'failed', 'expired', 'cancelled'].includes(data.status)) {
         badge.className = 'badge ' + (data.status === 'completed' ? 'badge-ok' : 'badge-err');
-        jsonEl.textContent = JSON.stringify(data.result ?? data, null, 2);
+        jsonEl.textContent = queryResult(data);
         if (data.status === 'completed' && tool === 'group_stats' && data.result && data.result['类型分布']) {
           const dist = data.result['类型分布'];
           const total = Math.max(1, Number(data.result['消息总数']) || 1);
@@ -1859,17 +1956,17 @@ async function runRemoteQuery(ev) {
             '<div class="stat-row"><span class="mono">' + esc(k) + '</span><div class="bar-track"><div class="bar-fill" style="width:' + Math.min(100, Math.round((Number(v) / total) * 100)) + '%"></div></div><span class="mono" style="text-align:right">' + esc(v) + '</span></div>'
           ).join('');
         }
-        toast(data.status === 'completed' ? '远程查询已完成' : ('查询结束：' + (data.error_code || data.status)), data.status === 'completed' ? 'ok' : 'err');
+        toast(data.status === 'completed' ? '群查询已完成' : queryResult(data), data.status === 'completed' ? 'ok' : 'err');
         connect(true);
         return;
       }
     }
     badge.className = 'badge badge-warn';
-    badge.textContent = 'timeout';
-    jsonEl.textContent = '轮询超时：请确认本地工作台处于打开状态且已授权对应群与工具。';
+    badge.textContent = '等待超时';
+    jsonEl.textContent = '电脑未及时响应，请确认电脑在线、微信已登录且已授权该群。';
   } catch (err) {
     badge.className = 'badge badge-err';
-    badge.textContent = 'error';
+    badge.textContent = '未完成';
     jsonEl.textContent = err.message;
     toast(err.message, 'err');
   } finally {

@@ -83,9 +83,22 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   db.exec("UPDATE wm_console_auth SET expires=0");
   assert.equal((await devices(remembered)).status,401);
   assert.deepEqual((await call("memory_sync_overview")).runs, []);
+  const directory = "/v1/devices/me/group-names";
+  const names = [{alias:"g1",name:"学习小组"}];
+  await assert.rejects(post(directory, {groups:[{...names[0], text:"blocked"}]}, deviceToken));
+  await assert.rejects(post(directory, {groups:[{alias:"g1",name:"id@chatroom"}]}, deviceToken));
+  assert.equal((await post(directory, {groups:names}, deviceToken)).count,1);
+  const listNames = token => handleRequest(new Request(origin+"/v1/admin/group-names",
+    {headers:{Authorization:"Bearer "+token}}),env);
+  assert.equal((await listNames(deviceToken)).status,401);
+  assert.deepEqual((await (await listNames(env.ADMIN_API_TOKEN)).json()).directory[device.id],names);
   const runs = "/v1/devices/me/sync-runs";
   const { syncRun } = await post(runs, { clientVersion: "desktop-dev" }, deviceToken);
-  await post(runs + "/" + syncRun.id, { status: "failed", errorCode: "local_partial" }, deviceToken, "PATCH");
+  const groups=[{alias:"g1",status:"ok",candidates:2,review:1}];
+  await assert.rejects(post(runs+"/"+syncRun.id,{status:"success",groups:[{...groups[0],text:"private"}]},deviceToken,"PATCH"));
+  await post(runs + "/" + syncRun.id, { status: "failed", errorCode: "local_partial",groups }, deviceToken, "PATCH");
+  const runList=await handleRequest(new Request(origin+"/v1/admin/sync-runs",{headers:{Authorization:"Bearer "+env.ADMIN_API_TOKEN}}),env);
+  assert.deepEqual(JSON.parse((await runList.json()).syncRuns[0].summary_json).groups,groups);
   const [latest] = (await call("memory_sync_overview")).runs;
   assert.equal(latest.error_code, "local_partial");
   assert.equal(latest.client_version, "desktop-dev");

@@ -54,6 +54,7 @@ class SyncReport:
         self.path = path
         self.url = self.key = None
         self.state = None
+        self.groups = []
 
     def begin(self):
         if settings(self.path).get("reportSync") is not True:
@@ -73,6 +74,8 @@ class SyncReport:
         if not self.url:
             return
         body = {"status": "success"}
+        if self.groups:
+            body["groups"] = self.groups
         if outcome in ("partial", "failed", "error"):
             body = {"status": "failed", "errorCode": "local_" + outcome}
         try:

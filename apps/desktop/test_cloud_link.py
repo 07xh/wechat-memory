@@ -98,6 +98,24 @@ class DesktopBridge(unittest.TestCase):
         self.enable()
         self.assertIsNone(cloud_link.scope(self.path))
 
+    def test_private_names_and_counts_only_for_authorized_groups(self):
+        import group_names
+        self.enable()
+        with patch("cloud_link.managed",return_value=True), patch("messages.discover",return_value=[
+                ("demo@chatroom","测试通知群"),("unrelated@chatroom","未授权")]), \
+                patch("connect.LocalClient"), patch("connect.start"), patch("cloud_link._http_json") as http:
+            http.return_value = {"ok":True,"count":1}
+            self.assertEqual(group_names.publish(self.path),1)
+            self.assertEqual(http.call_args.args[2],{"groups":[{"alias":"demo","name":"测试通知群"}]})
+            self.assertEqual(group_names.display_names(self.path,self.groups),["测试通知群"])
+            self.assertEqual(group_names.display_names(self.path,{"demo":"different@chatroom"}),["demo"])
+            http.side_effect=[{"syncRun":{"id":str(uuid4())}},{"ok":True}]
+            def runner(*args):
+                return {"groups":[{"status":"ok","candidates":2,"review":1,"text":"not sent"}]},0
+            run(self.path,self.now,runner)
+            self.assertEqual(http.call_args.args[2]["groups"],[
+                {"alias":"demo","status":"ok","candidates":2,"review":1}])
+
     def test_stop_and_revoke(self):
         self.assertIsNone(cloud_link.scope(self.path))
         self.enable()
