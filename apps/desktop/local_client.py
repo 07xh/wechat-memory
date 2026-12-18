@@ -110,7 +110,7 @@ class LocalClient:
             rows = read_pages(lambda *a: decode(self._page(*a)), chat, self.allowed, start, end)
             return search(rows, keyword, limit)
 
-    def reconcile(self, chat, start, end, tasks):
+    def reconcile(self, chat, start, end, tasks, *, counts=None):
         with self.lock:
             self.deadline = time.monotonic() + self.timeout
             pending = [(start, end)]
@@ -127,7 +127,7 @@ class LocalClient:
             while pending:
                 left, right = pending.pop()
                 try:
-                    part = audit(fetch, chat, self.allowed, left, right, tasks)
+                    part = audit(fetch, chat, self.allowed, left, right, tasks, counts=counts)
                 except WindowFull:
                     if left == right:
                         raise

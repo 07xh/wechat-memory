@@ -41,7 +41,7 @@ export function mcpToolDefinitions() {
           group_alias: { type: "string", minLength: 1, maxLength: 64 },
           keyword: { type: "string", maxLength: 128 },
           hours: { type: "integer", minimum: 1, maximum: 168, default: 24 },
-          ttl_seconds: { type: "integer", minimum: 10, maximum: MAX_QUERY_TTL_SECONDS, default: 45 },
+          ttl_seconds: { type: "integer", minimum: 10, maximum: MAX_QUERY_TTL_SECONDS, description: "Defaults to 120 seconds for group_stats and 45 for other tools." },
         },
         additionalProperties: false,
       },
@@ -128,7 +128,10 @@ export async function handleMcpRpc(db, body, auditFn) {
       const dev = await db.prepare("SELECT id FROM devices WHERE id = ? AND revoked_at IS NULL").bind(deviceId).first();
       if (!dev) throw new Error("Device not found or revoked");
 
-      const ttl = Math.min(MAX_QUERY_TTL_SECONDS, Math.max(10, Number(args.ttl_seconds || 45)));
+      const ttl = args.ttl_seconds ?? (args.tool === "group_stats" ? MAX_QUERY_TTL_SECONDS : 45);
+      if (!Number.isInteger(ttl) || ttl < 10 || ttl > MAX_QUERY_TTL_SECONDS) {
+        throw new Error("Invalid ttl_seconds");
+      }
       const qid = "q_" + crypto.randomUUID().replace(/-/g, "");
       const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
       const params = {
@@ -164,8 +167,8 @@ export async function handleMcpRpc(db, body, auditFn) {
     } else if (name === "memory_cancel_query") {
       const qid = String(args.query_id || "").trim();
       const res = await db.prepare(
-        "UPDATE remote_queries SET status = 'cancelled', completed_at = ? WHERE id = ? AND status IN ('pending', 'claimed')"
-      ).bind(nowIso, qid).run();
+        "UPDATE remote_queries SET status = 'cancelled', completed_at = ? WHERE id = ? AND status IN ('pending', 'claimed') AND expires_at > ?"
+      ).bind(nowIso, qid, nowIso).run();
       const cancelled = (res?.meta?.changes ?? 0) === 1;
       await auditFn(db, "admin", "remote_client", "remote_query.cancelled", "query", qid, { cancelled });
       data = { query_id: qid, cancelled };
@@ -186,13 +189,17 @@ export async function handleMcpRpc(db, body, auditFn) {
 
 export async function claimPendingQuery(db, deviceId) {
   const nowIso = new Date().toISOString();
+  // Only expire unfinished requests belonging to this authenticated device.
+  await db.prepare(
+    "UPDATE remote_queries SET status = 'expired', error_code = CASE WHEN status = 'pending' THEN 'claim_timeout' ELSE 'execution_timeout' END WHERE device_id = ? AND status IN ('pending', 'claimed') AND expires_at <= ?"
+  ).bind(deviceId, nowIso).run();
   const row = await db.prepare(
     "SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 1"
   ).bind(deviceId, nowIso).first();
   if (!row) return { query: null };
   const claim = await db.prepare(
-    "UPDATE remote_queries SET status = 'claimed', claimed_at = ? WHERE id = ? AND status = 'pending'"
-  ).bind(nowIso, row.id).run();
+    "UPDATE remote_queries SET status = 'claimed', claimed_at = ? WHERE id = ? AND status = 'pending' AND expires_at > ?"
+  ).bind(nowIso, row.id, new Date().toISOString()).run();
   if (claim?.meta?.changes !== 1) return { query: null };
   return {
     query: {

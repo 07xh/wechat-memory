@@ -54,11 +54,25 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   const submit = () => call("memory_submit_query", {
     device_id: device.id, group_alias: "demo-group", tool: "group_stats",
   });
-  const { query_id } = await submit();
+  const { query_id, expires_at } = await submit();
+  assert.ok(Date.parse(expires_at) - Date.now() > 110000);
   const base = "/v1/devices/me/queries/";
   assert.equal((await post(base + "claim", {}, deviceToken)).query.id, query_id);
   assert.ok((await post(base + query_id + "/complete", { result: { count: 2 } }, deviceToken)).ok);
   assert.equal((await call("memory_get_query_result", { query_id })).status, "completed");
   assert.ok((await call("memory_cancel_query", { query_id: (await submit()).query_id })).cancelled);
+  const running = await submit();
+  assert.equal((await post(base + "claim", {}, deviceToken)).query.id, running.query_id);
+  const waiting = await submit();
+  db.prepare("UPDATE remote_queries SET expires_at = ? WHERE id IN (?, ?)").run(
+    "2001-01-01T00:00:00.000Z", running.query_id, waiting.query_id);
+  assert.equal((await call("memory_cancel_query", { query_id: waiting.query_id })).cancelled, false);
+  assert.equal((await post(base + "claim", {}, deviceToken)).query, null);
+  for (const [query, reason] of [[running, "execution_timeout"], [waiting, "claim_timeout"]]) {
+    const result = await call("memory_get_query_result", { query_id: query.query_id });
+    assert.equal(result.status, "expired");
+    assert.equal(result.error_code, reason);
+    assert.equal(result.result, null);
+  }
   assert.equal(db.prepare("SELECT count(*) AS n FROM audit_events WHERE details_json LIKE '%demo-group%'").get().n, 0);
 });

@@ -38,6 +38,11 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(output["summary"]["review"], 1)
         self.assertNotIn("实验报告", str(output))
+        group = output["groups"][0]
+        self.assertEqual(group["counts"]["messages"], 301)
+        self.assertEqual(group["matched"], 1)
+        self.assertNotIn("counts", output["summary"])
+        self.assertNotIn("demo@chatroom", str(output))
 
     def test_query_without_tasks(self):
         del self.config["ticktick"]

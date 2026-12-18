@@ -21,9 +21,18 @@ def decode(result):
     return page
 
 
-def audit(fetch, chat, allowed, start, end, tasks):
+def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
     """fetch supplies preauthorized, fixed-window MCP tool results."""
     rows = read_pages(lambda *args: decode(fetch(*args)), chat, allowed, start, end)
+    if counts is not None:
+        # Count only validated, deduplicated rows in fully read subwindows.
+        counts["messages"] += len(rows)
+        for row in rows:
+            kind = row.get("type")
+            if kind in ("image", "file", "voice"):
+                counts[kind] += 1
+            if kind == "voice" and row.get("voice_text"):
+                counts["transcribed"] += 1
     index = {}
     for task in tasks:
         key = normalize_task_subject(task["title"], strip_review_prefix=True)

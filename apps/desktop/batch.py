@@ -11,7 +11,8 @@ def check_groups(client, groups, start, end, tasks):
             result.append({"status": "unavailable"})
             continue
         try:
-            candidates = client.reconcile(chat, start, end, tasks)
+            counts = dict(messages=0, image=0, file=0, voice=0, transcribed=0)
+            candidates = client.reconcile(chat, start, end, tasks, counts=counts)
         except PermissionError:
             result.append({"status": "denied"})
         except ProviderError:
@@ -20,6 +21,7 @@ def check_groups(client, groups, start, end, tasks):
             result.append({"status": "read_error"})
         else:
             result.append({"status": "ok", "candidates": len(candidates),
+                           "counts": counts, "matched": sum(bool(x.get("matches")) for x in candidates),
                            "review": sum(x["status"] == "review" for x in candidates)})
     good = sum(r["status"] == "ok" for r in result)
     status = "ok" if good == len(result) else "partial" if good else "failed"
