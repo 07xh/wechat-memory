@@ -67,3 +67,39 @@ def dida_status(c):
         return "滴答已连接 · " + str(len(tasks)) + " 条任务"
     except Exception:
         return "滴答暂时无法验证"
+
+
+def open_console(config):
+    """Redeem a one-use handoff in the default browser. Never log the URL."""
+    import base64
+    import re
+    import webbrowser
+
+    if not cloud_link.managed(config):
+        return webbrowser.open(cloud_link.BASE + "/ui")
+    path = Path.home() / ".wechat-memory" / "keys" / "admin-token.dpapi"
+    if path.is_symlink() or not path.is_file():
+        return webbrowser.open(cloud_link.BASE + "/ui")
+    device = cloud_link.token(config)
+    admin = dida_client._unprotect_dpapi_b64(
+        base64.b64encode(path.read_bytes()).decode()
+    )
+    if not admin or not device:
+        return webbrowser.open(cloud_link.BASE + "/ui")
+    request = urllib.request.Request(
+        cloud_link.BASE + "/v1/console/ticket",
+        data=b"{}",
+        headers={
+            "Authorization": "Bearer " + admin,
+            "X-WM-Device": device,
+            "Content-Type": "application/json",
+            "User-Agent": "WeChatMemory-RemoteWorker/0.4",
+        },
+    )
+    with urllib.request.build_opener(remote_worker.NoRedirect()).open(
+        request, timeout=12
+    ) as response:
+        ticket = json.load(response)["ticket"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
+        raise ValueError("Invalid handoff")
+    return webbrowser.open(cloud_link.BASE + "/ui#ticket=" + ticket)

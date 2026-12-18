@@ -44,6 +44,44 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   }
   const { pairingCode } = await post("/v1/admin/pairing-codes", {});
   const { device, deviceToken } = await post("/v1/devices/pair", { pairingCode, deviceName: "demo" });
+  const browser = {"X-WM-UI":"1", Origin:origin, "Content-Type":"application/json"};
+  const desktop = {Authorization:"Bearer "+env.ADMIN_API_TOKEN,"X-WM-Device":deviceToken};
+  const auth = (action, headers, body={}) => handleRequest(new Request(origin+"/v1/console/"+action, {
+    method:"POST", headers, body:JSON.stringify(body),
+  }),env);
+  const devices = headers => handleRequest(new Request(origin+"/v1/admin/devices",{headers}),env);
+  assert.equal((await auth("ticket", {"X-WM-Device":deviceToken})).status,401);
+  assert.equal((await auth("ticket", {Authorization:desktop.Authorization})).status,401);
+  const {ticket} = await (await auth("ticket",desktop)).json();
+  assert.equal(ticket.length,43);
+  assert.equal((await auth("login",{...browser, Origin:"https://bad.example"},{ticket})).status,403);
+  const login = await auth("login",browser,{ticket});
+  assert.equal(login.status,200);
+  assert.equal((await auth("login",browser,{ticket})).status,401);
+  const header = login.headers.get("Set-Cookie");
+  assert.match(header,/HttpOnly; Secure; SameSite=Strict; Max-Age=2592000/);
+  assert.ok(!header.includes(env.ADMIN_API_TOKEN));
+  const session = {...browser,Cookie:header.split(";")[0]};
+  assert.equal((await devices(session)).status,200);
+  const uiQuery = path => handleRequest(new Request(origin+path,{
+    method:"POST",headers:session,body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",
+      params:{name:"memory_get_query_result", arguments:{query_id:"missing"}}})
+  }),env);
+  assert.equal((await uiQuery("/mcp")).status,401);
+  assert.equal((await uiQuery("/v1/admin/console-query")).status,200);
+  assert.equal((await devices({Cookie:session.Cookie})).status,403);
+  assert.equal((await auth("ticket",session)).status,401);
+  assert.equal((await auth("logout",session)).status,200);
+  assert.equal((await devices(session)).status,401);
+  const expired = await (await auth("ticket",desktop)).json();
+  db.exec("UPDATE wm_console_auth SET expires=0");
+  assert.equal((await auth("login",browser,expired)).status,401);
+  const manual = await auth("login",{...browser,Authorization:desktop.Authorization});
+  assert.equal(manual.status,200);
+  const remembered = {...browser,Cookie:manual.headers.get("Set-Cookie").split(";")[0]};
+  assert.equal((await devices(remembered)).status,200);
+  db.exec("UPDATE wm_console_auth SET expires=0");
+  assert.equal((await devices(remembered)).status,401);
   assert.deepEqual((await call("memory_sync_overview")).runs, []);
   const runs = "/v1/devices/me/sync-runs";
   const { syncRun } = await post(runs, { clientVersion: "desktop-dev" }, deviceToken);

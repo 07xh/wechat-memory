@@ -3,6 +3,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -23,10 +24,11 @@ from apple_ui import (
     draw_rounded_rect,
     enable_hidpi,
     make_entry,
+    sc,
 )
 from background import events_path
-from binding import cloud_status, dida_status, DEFAULT_CFG
-from cloud_link import start_remote, managed, BASE as CLOUD_BASE
+from binding import open_console, cloud_status, dida_status, DEFAULT_CFG
+from cloud_link import start_remote, managed
 from reader_ui import open_reader
 from setup_ui import editor
 
@@ -51,8 +53,10 @@ class Console:
         p = self.palette
 
         root.title("微信记忆  ·  本地工作台")
-        root.geometry("1120x720")
-        root.minsize(900, 600)
+        win_w = min(sc(root, 1140), max(960, root.winfo_screenwidth() - 80))
+        win_h = min(sc(root, 720), max(620, root.winfo_screenheight() - 90))
+        root.geometry(f"{win_w}x{win_h}")
+        root.minsize(min(sc(root, 960), win_w), min(sc(root, 600), win_h))
         root.configure(bg=p["bg"])
         root.option_add("*Font", f"{{{FONT_FAMILY}}} 10")
         configure_ttk_styles(root, p)
@@ -76,69 +80,81 @@ class Console:
         self._themed_labels = []
         self._entry_wraps = []
 
+        gap = sc(root, 14)
+        sm = sc(root, 8)
+        xs = sc(root, 6)
+
         # Root shell: Sidebar + Main Workspace
         self.shell = tk.Frame(root, bg=p["bg"])
-        self.shell.pack(fill="both", expand=True, padx=14, pady=14)
+        self.shell.pack(fill="both", expand=True, padx=gap, pady=gap)
         self._themed_frames.append((self.shell, "bg"))
 
         # --- LEFT FROSTED SIDEBAR ---
-        self.sidebar_card = GlassCard(self.shell, p, pad=(14, 14), bg_key="sidebar", width=242)
-        self.sidebar_card.pack(side="left", fill="y", padx=(0, 14))
+        self.sidebar_card = GlassCard(self.shell, p, pad=(14, 14), bg_key="sidebar", width=264)
+        self.sidebar_card.pack(side="left", fill="y", padx=(0, gap))
         self.sidebar_card.pack_propagate(False)
         self._cards.append(self.sidebar_card)
         sb = self.sidebar_card.inner
 
         # Brand Header
         brand_row = tk.Frame(sb, bg=p["sidebar"])
-        brand_row.pack(fill="x", pady=(0, 14))
+        brand_row.pack(fill="x", pady=(0, gap))
         self._themed_frames.append((brand_row, "sidebar"))
 
-        self.brand_icon = tk.Canvas(brand_row, width=36, height=36, bg=p["sidebar"], highlightthickness=0, bd=0)
-        self.brand_icon.pack(side="left", padx=(0, 10))
+        icon_sz = sc(root, 38)
+        self.brand_icon = tk.Canvas(brand_row, width=icon_sz, height=icon_sz, bg=p["sidebar"], highlightthickness=0, bd=0)
+        self.brand_icon.pack(side="left", padx=(0, sc(root, 10)))
         self._draw_brand_icon()
 
         brand_text = tk.Frame(brand_row, bg=p["sidebar"])
-        brand_text.pack(side="left", fill="x")
+        brand_text.pack(side="left", fill="x", expand=True)
         self._themed_frames.append((brand_text, "sidebar"))
         self._add_label(brand_text, text="微信记忆", bg_key="sidebar", fg_key="text", font=(FONT_FAMILY, 13, "bold")).pack(anchor="w")
-        self._add_label(brand_text, text="Local Glass Studio", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8)).pack(anchor="w")
+        self._add_label(brand_text, text="Local Control Studio", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8)).pack(anchor="w")
+
+        wrap_w = sc(root, 206)
 
         # Cloud & Binding Section
-        self._add_label(sb, text="连接与托管状态", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8, "bold")).pack(anchor="w", pady=(2, 6))
-        bind_card = GlassCard(sb, p, pad=(10, 9), bg_key="card_alt")
-        bind_card.pack(fill="x", pady=(0, 12))
+        self._add_label(sb, text="连接与托管状态", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8, "bold")).pack(anchor="w", pady=(0, xs))
+        bind_card = GlassCard(sb, p, pad=(10, 10), bg_key="card_alt")
+        bind_card.pack(fill="x", pady=(0, sc(root, 12)))
         self._cards.append(bind_card)
         bi = bind_card.inner
 
-        self._add_label(bi, textvariable=self.binding, bg_key="card_alt", fg_key="text", font=(FONT_FAMILY, 9), wraplength=192, justify="left").pack(anchor="w")
-        self._add_label(bi, textvariable=self.dida, bg_key="card_alt", fg_key="text_sec", font=(FONT_FAMILY, 8), wraplength=192, justify="left").pack(anchor="w", pady=(3, 8))
+        self._add_label(bi, textvariable=self.binding, bg_key="card_alt", fg_key="text", font=(FONT_FAMILY, 9), wraplength=wrap_w, justify="left").pack(anchor="w")
+        self._add_label(bi, textvariable=self.dida, bg_key="card_alt", fg_key="text_sec", font=(FONT_FAMILY, 8), wraplength=wrap_w, justify="left").pack(anchor="w", pady=(sc(root, 4), sm))
 
         bind_btns = tk.Frame(bi, bg=p["card_alt"])
         bind_btns.pack(fill="x")
         self._themed_frames.append((bind_btns, "card_alt"))
-        self._add_button(bind_btns, "刷新绑定", self.verify, variant="glass", height=28, width=88, font_size=8, parent_bg_key="card_alt").pack(side="left")
-        self._add_button(
-            bind_btns, "云端管理", lambda: webbrowser.open(CLOUD_BASE + "/ui"),
-            variant="accent", height=28, width=88, font_size=8, bold=True, parent_bg_key="card_alt",
-        ).pack(side="right")
+        bind_btns.columnconfigure(0, weight=1, uniform="b")
+        bind_btns.columnconfigure(1, weight=1, uniform="b")
+        self._add_button(bind_btns, "刷新绑定", self.verify, variant="glass", height=28, font_size=8, parent_bg_key="card_alt").grid(row=0, column=0, sticky="ew", padx=(0, xs // 2))
+        self.login_button = self._add_button(
+            bind_btns, "一键登录云端", self.login,
+            variant="accent", height=28, font_size=8, bold=True, parent_bg_key="card_alt",
+        )
+        self.login_button.grid(row=0, column=1, sticky="ew", padx=(xs // 2, 0))
 
         # Config Section
-        self._add_label(sb, text="本机配置", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8, "bold")).pack(anchor="w", pady=(0, 6))
-        cfg_card = GlassCard(sb, p, pad=(10, 9), bg_key="card_alt")
-        cfg_card.pack(fill="x", pady=(0, 12))
+        self._add_label(sb, text="本机配置", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8, "bold")).pack(anchor="w", pady=(0, xs))
+        cfg_card = GlassCard(sb, p, pad=(10, 10), bg_key="card_alt")
+        cfg_card.pack(fill="x", pady=(0, sc(root, 12)))
         self._cards.append(cfg_card)
         ci = cfg_card.inner
 
-        self._add_label(ci, textvariable=self.name, bg_key="card_alt", fg_key="text", font=(MONO_FAMILY, 9), wraplength=192, justify="left").pack(anchor="w", pady=(0, 8))
+        self._add_label(ci, textvariable=self.name, bg_key="card_alt", fg_key="text", font=(MONO_FAMILY, 9), wraplength=wrap_w, justify="left").pack(anchor="w", pady=(0, sm))
         cfg_row1 = tk.Frame(ci, bg=p["card_alt"])
-        cfg_row1.pack(fill="x", pady=(0, 6))
+        cfg_row1.pack(fill="x", pady=(0, xs))
         self._themed_frames.append((cfg_row1, "card_alt"))
-        self._add_button(cfg_row1, "选择配置", self.choose, variant="glass", height=28, width=88, font_size=8, parent_bg_key="card_alt").pack(side="left")
-        self._add_button(cfg_row1, "新建配置", lambda: editor(self), variant="glass", height=28, width=88, font_size=8, parent_bg_key="card_alt").pack(side="right")
-        self._add_button(ci, "检查连接与工具", lambda: self.start("check"), variant="glass", height=28, width=188, font_size=8, parent_bg_key="card_alt").pack(fill="x")
+        cfg_row1.columnconfigure(0, weight=1, uniform="c")
+        cfg_row1.columnconfigure(1, weight=1, uniform="c")
+        self._add_button(cfg_row1, "选择配置", self.choose, variant="glass", height=28, font_size=8, parent_bg_key="card_alt").grid(row=0, column=0, sticky="ew", padx=(0, xs // 2))
+        self._add_button(cfg_row1, "新建配置", lambda: editor(self), variant="glass", height=28, font_size=8, parent_bg_key="card_alt").grid(row=0, column=1, sticky="ew", padx=(xs // 2, 0))
+        self._add_button(ci, "检查连接与工具", lambda: self.start("check"), variant="glass", height=28, font_size=8, parent_bg_key="card_alt").pack(fill="x")
 
         # Quick Operations Section
-        self._add_label(sb, text="只读工作流", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8, "bold")).pack(anchor="w", pady=(0, 6))
+        self._add_label(sb, text="只读工作流", bg_key="sidebar", fg_key="muted", font=(FONT_FAMILY, 8, "bold")).pack(anchor="w", pady=(0, xs))
         for label, cmd in [
             ("运行演示", "demo"),
             ("消息预览", "preview"),
@@ -146,13 +162,18 @@ class Console:
             ("通知复核", "plan"),
             ("调度状态", "status"),
         ]:
-            self._add_button(sb, label, lambda c=cmd: self.start(c), variant="nav", height=32, width=210, font_size=9, parent_bg_key="sidebar").pack(fill="x", pady=2)
+            self._add_button(
+                sb, label, lambda c=cmd: self.start(c),
+                variant="nav", height=32, font_size=9, parent_bg_key="sidebar", align="left",
+            ).pack(fill="x", pady=sc(root, 2))
 
         sched_row = tk.Frame(sb, bg=p["sidebar"])
-        sched_row.pack(fill="x", side="bottom", pady=(8, 0))
+        sched_row.pack(fill="x", side="bottom", pady=(sm, 0))
         self._themed_frames.append((sched_row, "sidebar"))
-        self._add_button(sched_row, "启用静默调度", lambda: self.start("Install"), variant="glass", height=30, width=106, font_size=8, parent_bg_key="sidebar").pack(side="left")
-        self._add_button(sched_row, "停用调度", lambda: self.start("Remove"), variant="danger", height=30, width=96, font_size=8, parent_bg_key="sidebar").pack(side="right")
+        sched_row.columnconfigure(0, weight=1, uniform="s")
+        sched_row.columnconfigure(1, weight=1, uniform="s")
+        self._add_button(sched_row, "启用调度", lambda: self.start("Install"), variant="glass", height=30, font_size=8, parent_bg_key="sidebar").grid(row=0, column=0, sticky="ew", padx=(0, xs // 2))
+        self._add_button(sched_row, "停用调度", lambda: self.start("Remove"), variant="danger", height=30, font_size=8, parent_bg_key="sidebar").grid(row=0, column=1, sticky="ew", padx=(xs // 2, 0))
 
         # --- RIGHT MAIN WORKSPACE ---
         self.main_area = tk.Frame(self.shell, bg=p["bg"])
@@ -161,7 +182,7 @@ class Console:
 
         # Top Header Bar
         header = tk.Frame(self.main_area, bg=p["bg"])
-        header.pack(fill="x", pady=(0, 12))
+        header.pack(fill="x", pady=(0, sc(root, 12)))
         self._themed_frames.append((header, "bg"))
 
         hdr_left = tk.Frame(header, bg=p["bg"])
@@ -174,42 +195,42 @@ class Console:
         hdr_right.pack(side="right", anchor="center")
         self._themed_frames.append((hdr_right, "bg"))
 
-        self.status_pill = StatusPill(hdr_right, self.state, p, parent_bg=p["bg"], width=104, height=32)
-        self.status_pill.pack(side="left", padx=(0, 8))
+        self.theme_btn = self._add_button(
+            hdr_right, "浅色外观", self.toggle_theme,
+            variant="glass", height=32, font_size=9, parent_bg_key="bg",
+        )
+        self.theme_btn.pack(side="right")
 
         self._add_button(
             hdr_right, "消息阅读器", lambda: open_reader(self),
-            variant="primary", height=32, width=106, font_size=9, bold=True, parent_bg_key="bg",
-        ).pack(side="left", padx=(0, 8))
+            variant="primary", height=32, font_size=9, bold=True, parent_bg_key="bg",
+        ).pack(side="right", padx=(0, sm))
 
-        self.theme_btn = self._add_button(
-            hdr_right, "浅色外观", self.toggle_theme,
-            variant="glass", height=32, width=84, font_size=9, parent_bg_key="bg",
-        )
-        self.theme_btn.pack(side="left")
+        self.status_pill = StatusPill(hdr_right, self.state, p, parent_bg=p["bg"], height=32)
+        self.status_pill.pack(side="right", padx=(0, sm))
 
         # Interactive Query Glass Card
         query_card = GlassCard(self.main_area, p, pad=(14, 12), bg_key="card")
-        query_card.pack(fill="x", pady=(0, 12))
+        query_card.pack(fill="x", pady=(0, sc(root, 12)))
         self._cards.append(query_card)
         qi = query_card.inner
 
         q_row1 = tk.Frame(qi, bg=p["card"])
-        q_row1.pack(fill="x", pady=(0, 10))
+        q_row1.pack(fill="x", pady=(0, sc(root, 10)))
         self._themed_frames.append((q_row1, "card"))
 
-        self.group = ttk.Combobox(q_row1, state="readonly", width=18, style="Glass.TCombobox")
-        self.group.pack(side="left", padx=(0, 8))
-
-        kw_wrap, self.keyword = make_entry(q_row1, p)
-        kw_wrap.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        self.keyword.bind("<Return>", lambda _: self.start("search"))
-        self._entry_wraps.append((kw_wrap, self.keyword))
+        self.group = ttk.Combobox(q_row1, state="readonly", width=15, style="Glass.TCombobox")
+        self.group.pack(side="left", padx=(0, sm))
 
         self._add_button(
             q_row1, "查最近 24 小时", lambda: self.start("search"),
-            variant="accent", height=32, width=124, font_size=9, bold=True, parent_bg_key="card",
-        ).pack(side="left")
+            variant="primary", height=32, font_size=9, bold=True, parent_bg_key="card",
+        ).pack(side="right")
+
+        kw_wrap, self.keyword = make_entry(q_row1, p)
+        kw_wrap.pack(side="left", fill="x", expand=True, padx=(0, sm))
+        self.keyword.bind("<Return>", lambda _: self.start("search"))
+        self._entry_wraps.append((kw_wrap, self.keyword))
 
         q_row2 = tk.Frame(qi, bg=p["card"])
         q_row2.pack(fill="x")
@@ -224,8 +245,8 @@ class Console:
         ]:
             self._add_button(
                 q_row2, label, lambda c=cmd: self.start(c),
-                variant="glass", height=29, width=88, font_size=8, parent_bg_key="card",
-            ).pack(side="left", padx=(0, 6))
+                variant="glass", height=30, font_size=8, parent_bg_key="card",
+            ).pack(side="left", padx=(0, xs))
 
         # Terminal Glass Card
         term_card = GlassCard(self.main_area, p, pad=(14, 12), bg_key="card")
@@ -234,21 +255,20 @@ class Console:
         ti = term_card.inner
 
         term_bar = tk.Frame(ti, bg=p["card"])
-        term_bar.pack(fill="x", pady=(0, 10))
+        term_bar.pack(fill="x", pady=(0, sc(root, 10)))
         self._themed_frames.append((term_bar, "card"))
 
-        # Subtle macOS window dots
-        self.term_dots = tk.Canvas(term_bar, width=48, height=16, bg=p["card"], highlightthickness=0, bd=0)
-        self.term_dots.pack(side="left", padx=(0, 8))
+        self.term_dots = tk.Canvas(term_bar, width=sc(root, 52), height=sc(root, 18), bg=p["card"], highlightthickness=0, bd=0)
+        self.term_dots.pack(side="left", padx=(0, sm))
         self._draw_term_dots()
 
         self._add_label(term_bar, text="运行终端  ·  只读", bg_key="card", fg_key="text_sec", font=(FONT_FAMILY, 9, "bold")).pack(side="left")
 
-        self._add_button(term_bar, "清屏", self.clear, variant="glass", height=28, width=64, font_size=8, parent_bg_key="card").pack(side="right")
-        self._add_button(term_bar, "搜日志", self.find_log, variant="glass", height=28, width=72, font_size=8, parent_bg_key="card").pack(side="right", padx=(0, 6))
+        self._add_button(term_bar, "清屏", self.clear, variant="glass", height=28, font_size=8, parent_bg_key="card").pack(side="right")
+        self._add_button(term_bar, "搜日志", self.find_log, variant="glass", height=28, font_size=8, parent_bg_key="card").pack(side="right", padx=(0, xs))
 
-        lf_wrap, self.log_filter = make_entry(term_bar, p, width=18)
-        lf_wrap.pack(side="right", padx=(0, 6))
+        lf_wrap, self.log_filter = make_entry(term_bar, p, width=16)
+        lf_wrap.pack(side="right", padx=(0, xs))
         self.log_filter.bind("<Return>", lambda _: self.find_log())
         self._entry_wraps.append((lf_wrap, self.log_filter))
 
@@ -264,8 +284,8 @@ class Console:
             insertbackground=p["terminal_fg"],
             selectbackground=p["blue"],
             selectforeground="#ffffff",
-            padx=14,
-            pady=12,
+            padx=sc(root, 14),
+            pady=sc(root, 12),
             font=(MONO_FAMILY, 10),
             state="disabled",
             relief="flat",
@@ -284,21 +304,27 @@ class Console:
     def _draw_brand_icon(self):
         c = self.brand_icon
         p = self.palette
+        w = int(c["width"])
         c.configure(bg=p["sidebar"])
         c.delete("all")
-        draw_rounded_rect(c, 1, 1, 35, 35, 11, fill=p["accent"], outline=p["accent_hover"], width=1)
-        # Layered memory icon
-        c.create_polygon(18, 9, 27, 14, 18, 19, 9, 14, fill="", outline="#ffffff", width=1.8)
-        c.create_line(9, 19, 18, 24, 27, 19, fill="#ffffff", width=1.8)
-        c.create_line(9, 23, 18, 28, 27, 23, fill="#ffffff", width=1.8)
+        draw_rounded_rect(c, 1, 1, w - 1, w - 1, int(w * 0.3), fill=p["accent"], outline=p["accent_hover"], width=1)
+        cx, cy = w / 2, w / 2
+        dx, dy = w * 0.25, w * 0.13
+        c.create_polygon(cx, cy - dy * 1.9, cx + dx, cy - dy * 0.7, cx, cy + dy * 0.5, cx - dx, cy - dy * 0.7, fill="", outline="#ffffff", width=max(1.5, w * 0.05))
+        c.create_line(cx - dx, cy + dy * 0.3, cx, cy + dy * 1.4, cx + dx, cy + dy * 0.3, fill="#ffffff", width=max(1.5, w * 0.05))
+        c.create_line(cx - dx, cy + dy * 1.2, cx, cy + dy * 2.3, cx + dx, cy + dy * 1.2, fill="#ffffff", width=max(1.5, w * 0.05))
 
     def _draw_term_dots(self):
         c = self.term_dots
+        h = int(c["height"])
+        d = max(8, int(h * 0.62))
+        y0 = (h - d) / 2
+        step = int(d * 1.55)
         c.configure(bg=self.palette["card"])
         c.delete("all")
         for idx, col in enumerate(("#ff5f56", "#ffbd2e", "#27c93f")):
-            x = 6 + idx * 15
-            c.create_oval(x, 3, x + 10, 13, fill=col, outline="")
+            x = 4 + idx * step
+            c.create_oval(x, y0, x + d, y0 + d, fill=col, outline="")
 
     def _configure_log_tags(self):
         p = self.palette
@@ -312,11 +338,11 @@ class Console:
         self._themed_labels.append((lbl, bg_key, fg_key))
         return lbl
 
-    def _add_button(self, parent, text, command, variant="glass", height=32, width=None, font_size=9, bold=False, parent_bg_key="card"):
+    def _add_button(self, parent, text, command, variant="glass", height=32, width=None, font_size=9, bold=False, parent_bg_key="card", align="center"):
         btn = PillButton(
             parent, text=text, command=command, palette=self.palette,
             variant=variant, height=height, width=width, font_size=font_size,
-            bold=bold, parent_bg=self.palette[parent_bg_key],
+            bold=bold, parent_bg=self.palette[parent_bg_key], align=align,
         )
         self._buttons.append((btn, parent_bg_key))
         return btn
@@ -374,9 +400,26 @@ class Console:
         ]:
             threading.Thread(target=probe, args=(kind, fn), daemon=True).start()
 
+    def login(self):
+        self.login_button.set_state(False)
+        config = self.config
+
+        def launch():
+            try:
+                ok = open_console(config)
+            except Exception:
+                ok = False
+            self.responses.put((None, "login", ok))
+
+        threading.Thread(target=launch, daemon=True).start()
+
     def receive_status(self):
         while not self.responses.empty():
             gen, kind, result = self.responses.get()
+            if kind == "login":
+                self.login_button.set_state(True)
+                self.write("已打开云端管理页，请在浏览器确认登录状态。" if result else "登录未完成，请检查网络和本机管理员授权。")
+                continue
             if gen == self.generation:
                 getattr(self, kind).set(result)
         self.root.after(200, self.receive_status)
@@ -417,10 +460,15 @@ class Console:
         stamp = datetime.now().strftime("%H:%M:%S  ")
         self.log.insert("end", stamp, "ts")
         tag = None
-        if any(k in text for k in ("执行完成", "握手成功", "已保存")):
-            tag = "ok"
-        elif any(k in text for k in ("失败", "异常", "退出码", "无法启动")):
+        is_error = (
+            bool(re.search(r"失败\s+[1-9]\d*\s*群", text))
+            or any(k in text for k in ("部分失败", "未全部完成", "运行异常", "退出码", "无法启动"))
+            or ("失败" in text and "失败 0 群" not in text)
+        )
+        if is_error:
             tag = "err"
+        elif any(k in text for k in ("执行完成", "握手成功", "已保存")) or ("完成" in text and "失败 0 群" in text):
+            tag = "ok"
         self.log.insert("end", text + "\n", tag if tag else ())
         if int(self.log.index("end").split(".")[0]) > 3500:
             self.log.delete("1.0", "1000.0")
