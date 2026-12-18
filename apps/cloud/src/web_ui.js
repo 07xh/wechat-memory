@@ -5,62 +5,103 @@ export function renderManagementHtml() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>微信记忆 · 管理控制台</title>
-<script>try{const t=localStorage.getItem('wm_theme');document.documentElement.dataset.theme=['dark','light'].includes(t)?t:matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'}catch{}</script><style>
+<script>try{const t=localStorage.getItem('wm_theme');document.documentElement.dataset.theme=['dark','light'].includes(t)?t:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}catch{}</script>
+<style>
   :root {
-    --bg: #f6f8fb;
-    --bg-subtle: #eef2f7;
+    color-scheme: light;
+    --bg: #eef2f8;
+    --bg-elevated: rgba(255, 255, 255, 0.72);
+    --glass: rgba(255, 255, 255, 0.64);
+    --glass-strong: rgba(255, 255, 255, 0.82);
+    --glass-subtle: rgba(255, 255, 255, 0.44);
+    --glass-hover: rgba(255, 255, 255, 0.88);
+    --glass-border: rgba(255, 255, 255, 0.76);
+    --glass-stroke: rgba(15, 23, 42, 0.08);
+    --glass-stroke-strong: rgba(15, 23, 42, 0.14);
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(15, 23, 42, 0.03);
     --surface: #ffffff;
-    --surface-hover: #f8fafc;
-    --text: #0f172a;
-    --text-secondary: #475569;
+    --surface-hover: rgba(15, 23, 42, 0.035);
+    --bg-subtle: rgba(15, 23, 42, 0.04);
+    --text: #0b1220;
+    --text-secondary: #3b475c;
     --muted: #64748b;
-    --border: #e2e8f0;
-    --border-strong: #cbd5e1;
-    --accent: #0f766e;
-    --accent-hover: #115e59;
-    --accent-soft: rgba(15, 118, 110, 0.10);
-    --ok: #15803d;
-    --ok-soft: rgba(21, 128, 61, 0.12);
-    --warn: #b45309;
-    --warn-soft: rgba(180, 83, 9, 0.12);
-    --err: #dc2626;
-    --err-soft: rgba(220, 38, 38, 0.10);
-    --info: #1d4ed8;
-    --info-soft: rgba(29, 78, 216, 0.10);
-    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-    --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
-    --ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
-    --radius-sm: 8px;
-    --radius-md: 12px;
-    --radius-lg: 16px;
-    --sidebar-w: 244px;
-    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace;
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.15);
+    --accent: #00a86b;
+    --accent-hover: #008f5b;
+    --accent-glow: rgba(0, 168, 107, 0.24);
+    --accent-soft: rgba(0, 168, 107, 0.12);
+    --blue: #007aff;
+    --blue-soft: rgba(0, 122, 255, 0.12);
+    --ok: #059669;
+    --ok-soft: rgba(5, 150, 105, 0.12);
+    --warn: #d97706;
+    --warn-soft: rgba(217, 119, 6, 0.13);
+    --err: #e11d48;
+    --err-soft: rgba(225, 29, 72, 0.11);
+    --info: #007aff;
+    --info-soft: rgba(0, 122, 255, 0.11);
+    --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03);
+    --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+    --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.14), 0 6px 18px rgba(15, 23, 42, 0.06);
+    --ring: 0 0 0 3px rgba(0, 122, 255, 0.30);
+    --radius-sm: 11px;
+    --radius-md: 18px;
+    --radius-lg: 24px;
+    --sidebar-w: 256px;
+    --spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Code", Consolas, monospace;
+    --orb-1: rgba(0, 122, 255, 0.16);
+    --orb-2: rgba(0, 168, 107, 0.14);
+    --orb-3: rgba(175, 82, 222, 0.11);
   }
 
   [data-theme="dark"] {
-    --bg: #0b1120;
-    --bg-subtle: #111827;
-    --surface: #131c2e;
-    --surface-hover: #1a253a;
-    --text: #f8fafc;
+    color-scheme: dark;
+    --bg: #070b14;
+    --bg-elevated: rgba(22, 30, 46, 0.72);
+    --glass: rgba(18, 25, 40, 0.62);
+    --glass-strong: rgba(24, 33, 52, 0.78);
+    --glass-subtle: rgba(255, 255, 255, 0.045);
+    --glass-hover: rgba(255, 255, 255, 0.08);
+    --glass-border: rgba(255, 255, 255, 0.11);
+    --glass-stroke: rgba(255, 255, 255, 0.08);
+    --glass-stroke-strong: rgba(255, 255, 255, 0.16);
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.15), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    --surface: #141c2c;
+    --surface-hover: rgba(255, 255, 255, 0.055);
+    --bg-subtle: rgba(255, 255, 255, 0.04);
+    --text: #f5f7fb;
     --text-secondary: #cbd5e1;
-    --muted: #94a3b8;
-    --border: #1e293b;
-    --border-strong: #334155;
-    --accent: #22c55e;
-    --accent-hover: #16a34a;
-    --accent-soft: rgba(34, 197, 94, 0.14);
-    --ok: #4ade80;
-    --ok-soft: rgba(74, 222, 128, 0.14);
-    --warn: #fbbf24;
-    --warn-soft: rgba(251, 191, 36, 0.14);
-    --err: #f87171;
-    --err-soft: rgba(248, 113, 113, 0.14);
-    --info: #60a5fa;
-    --info-soft: rgba(96, 165, 250, 0.14);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-    --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --muted: #8b9bb4;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --accent: #30d158;
+    --accent-hover: #28bd4d;
+    --accent-glow: rgba(48, 209, 88, 0.28);
+    --accent-soft: rgba(48, 209, 88, 0.15);
+    --blue: #0a84ff;
+    --blue-soft: rgba(10, 132, 255, 0.16);
+    --ok: #30d158;
+    --ok-soft: rgba(48, 209, 88, 0.15);
+    --warn: #ffd60a;
+    --warn-soft: rgba(255, 214, 10, 0.15);
+    --err: #ff453a;
+    --err-soft: rgba(255, 69, 58, 0.16);
+    --info: #64d2ff;
+    --info-soft: rgba(100, 210, 255, 0.15);
+    --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.28);
+    --shadow-md: 0 18px 44px rgba(0, 0, 0, 0.42), 0 4px 12px rgba(0, 0, 0, 0.24);
+    --shadow-lg: 0 30px 76px rgba(0, 0, 0, 0.60), 0 8px 20px rgba(0, 0, 0, 0.35);
+    --ring: 0 0 0 3px rgba(10, 132, 255, 0.42);
+    --orb-1: rgba(10, 132, 255, 0.20);
+    --orb-2: rgba(48, 209, 88, 0.15);
+    --orb-3: rgba(191, 90, 242, 0.14);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { color-scheme: dark; }
   }
 
   * { box-sizing: border-box; }
@@ -73,6 +114,67 @@ export function renderManagementHtml() {
     background: var(--bg);
     color: var(--text);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+    transition: background-color 320ms var(--spring), color 220ms ease;
+  }
+
+  /* Ambient Liquid-Glass Aurora Backdrop */
+  .ambient {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(88px);
+    will-change: transform;
+    opacity: 0.9;
+    transition: background 400ms ease;
+  }
+
+  .orb-1 {
+    width: 540px;
+    height: 540px;
+    top: -160px;
+    left: -120px;
+    background: radial-gradient(circle, var(--orb-1) 0%, transparent 70%);
+    animation: driftA 22s ease-in-out infinite alternate;
+  }
+
+  .orb-2 {
+    width: 500px;
+    height: 500px;
+    top: 18%;
+    right: -140px;
+    background: radial-gradient(circle, var(--orb-2) 0%, transparent 70%);
+    animation: driftB 26s ease-in-out infinite alternate;
+  }
+
+  .orb-3 {
+    width: 460px;
+    height: 460px;
+    bottom: -160px;
+    left: 32%;
+    background: radial-gradient(circle, var(--orb-3) 0%, transparent 70%);
+    animation: driftC 30s ease-in-out infinite alternate;
+  }
+
+  @keyframes driftA {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(48px, 34px, 0) scale(1.08); }
+  }
+  @keyframes driftB {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(-44px, 40px, 0) scale(1.06); }
+  }
+  @keyframes driftC {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(36px, -30px, 0) scale(1.09); }
   }
 
   button, input, select {
@@ -88,52 +190,76 @@ export function renderManagementHtml() {
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }
 
+  /* Custom Scrollbar */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--glass-stroke-strong);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
   /* App Shell Layout */
   .shell {
+    position: relative;
+    z-index: 1;
     display: grid;
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-columns: calc(var(--sidebar-w) + 16px) minmax(0, 1fr);
     min-height: 100vh;
   }
 
+  /* Floating Apple Frosted Glass Sidebar */
   .sidebar {
     position: sticky;
-    top: 0;
-    height: 100vh;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-    padding: 20px 14px;
+    top: 14px;
+    height: calc(100vh - 28px);
+    margin: 14px 0 14px 14px;
+    background: var(--glass);
+    backdrop-filter: blur(28px) saturate(185%);
+    -webkit-backdrop-filter: blur(28px) saturate(185%);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md), var(--specular);
+    padding: 20px 14px 16px;
     display: flex;
     flex-direction: column;
     gap: 20px;
+    transition: background 280ms var(--spring), border-color 280ms ease;
   }
 
   .brand {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     padding: 4px 8px;
   }
 
   .brand-mark {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: var(--accent-soft);
-    color: var(--accent);
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--blue) 60%, var(--accent)));
+    color: #ffffff;
     display: grid;
     place-items: center;
     flex-shrink: 0;
-    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+    box-shadow: 0 6px 18px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    transition: transform 280ms var(--spring), box-shadow 280ms ease;
+  }
+
+  .brand:hover .brand-mark {
+    transform: scale(1.04) rotate(-2deg);
   }
 
   .brand-title {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
     line-height: 1.2;
   }
 
@@ -141,63 +267,78 @@ export function renderManagementHtml() {
     font-size: 11px;
     color: var(--muted);
     margin-top: 2px;
+    letter-spacing: 0.01em;
   }
 
   .nav {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
   }
 
   .nav-btn {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 9px 12px;
+    padding: 10px 13px;
     border: 1px solid transparent;
-    border-radius: var(--radius-sm);
+    border-radius: 13px;
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
     text-align: left;
     font-weight: 500;
-    transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+    transition: background 200ms var(--spring), color 180ms ease, border-color 200ms ease, transform 180ms var(--spring), box-shadow 200ms ease;
   }
 
   .nav-btn:hover {
-    background: var(--surface-hover);
+    background: var(--glass-hover);
     color: var(--text);
+    transform: translateX(2px);
+  }
+
+  .nav-btn:active {
+    transform: scale(0.98);
   }
 
   .nav-btn.active {
-    background: var(--accent-soft);
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+    background: var(--glass-strong);
+    color: var(--text);
+    border-color: var(--glass-border);
     font-weight: 600;
+    box-shadow: var(--shadow-sm), var(--specular);
+  }
+
+  .nav-btn.active svg {
+    color: var(--accent);
   }
 
   .nav-count {
     margin-left: auto;
     font-size: 11px;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    padding: 1px 7px;
+    padding: 2px 8px;
     border-radius: 999px;
     background: var(--bg-subtle);
     color: var(--muted);
+    transition: background 200ms ease, color 200ms ease;
   }
 
   .nav-btn.active .nav-count {
-    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    background: var(--accent-soft);
     color: var(--accent);
   }
 
   .sidebar-foot {
     margin-top: auto;
-    padding: 12px;
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--glass-subtle);
     border: 1px solid var(--border);
+    box-shadow: var(--specular);
     font-size: 12px;
     color: var(--muted);
     display: flex;
@@ -208,9 +349,10 @@ export function renderManagementHtml() {
   .status-line {
     display: flex;
     align-items: center;
-    gap: 8px;
-    color: var(--text-secondary);
-    font-weight: 500;
+    gap: 9px;
+    color: var(--text);
+    font-weight: 600;
+    font-size: 12.5px;
   }
 
   .dot {
@@ -219,16 +361,23 @@ export function renderManagementHtml() {
     border-radius: 50%;
     background: var(--muted);
     flex-shrink: 0;
+    transition: background 240ms ease, box-shadow 240ms ease;
   }
 
   .dot.live {
     background: var(--ok);
     box-shadow: 0 0 0 3px var(--ok-soft);
+    animation: livePulse 2.4s ease-in-out infinite;
   }
 
   .dot.err {
     background: var(--err);
     box-shadow: 0 0 0 3px var(--err-soft);
+  }
+
+  @keyframes livePulse {
+    0%, 100% { box-shadow: 0 0 0 3px var(--ok-soft); }
+    50% { box-shadow: 0 0 0 7px rgba(48, 209, 88, 0.04); }
   }
 
   /* Main Area */
@@ -240,17 +389,21 @@ export function renderManagementHtml() {
 
   .topbar {
     position: sticky;
-    top: 0;
+    top: 14px;
     z-index: 20;
+    margin: 14px 20px 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 14px 28px;
-    background: color-mix(in srgb, var(--surface) 88%, transparent);
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--border);
+    padding: 13px 20px;
+    border-radius: var(--radius-md);
+    background: var(--glass);
+    backdrop-filter: blur(26px) saturate(185%);
+    -webkit-backdrop-filter: blur(26px) saturate(185%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-sm), var(--specular);
   }
 
   .topbar-left {
@@ -264,12 +417,13 @@ export function renderManagementHtml() {
     margin: 0;
     font-size: 17px;
     font-weight: 700;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
 
   .page-sub {
     font-size: 12px;
     color: var(--muted);
+    margin-top: 1px;
   }
 
   .toolbar {
@@ -287,40 +441,47 @@ export function renderManagementHtml() {
 
   .input, .select {
     height: 36px;
-    padding: 0 12px;
+    padding: 0 13px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-strong);
-    background: var(--bg);
+    background: var(--glass-subtle);
+    backdrop-filter: blur(12px);
     color: var(--text);
     font-size: 13px;
-    transition: border-color 150ms ease, background 150ms ease;
+    transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
   }
 
   .input:hover, .select:hover {
     border-color: var(--muted);
+    background: var(--glass-hover);
   }
 
   .input:focus, .select:focus {
-    border-color: var(--accent);
+    border-color: var(--blue);
+    background: var(--glass-strong);
+    box-shadow: var(--ring);
+    outline: none;
   }
 
   .token-input {
-    width: 240px;
-    padding-right: 34px;
+    width: 244px;
+    padding-right: 36px;
+    border-radius: 999px;
   }
 
   .icon-btn-inline {
     position: absolute;
-    right: 4px;
+    right: 5px;
     width: 28px;
     height: 28px;
     border: none;
     background: transparent;
     color: var(--muted);
-    border-radius: 6px;
+    border-radius: 999px;
     cursor: pointer;
     display: grid;
     place-items: center;
+    transition: color 160ms ease, background 160ms ease, transform 140ms var(--spring);
   }
 
   .icon-btn-inline:hover {
@@ -328,22 +489,26 @@ export function renderManagementHtml() {
     background: var(--surface-hover);
   }
 
+  .icon-btn-inline:active { transform: scale(0.92); }
+
+  /* Apple Tactile Pill Buttons */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     height: 36px;
-    padding: 0 14px;
-    border-radius: var(--radius-sm);
+    padding: 0 16px;
+    border-radius: 999px;
     border: 1px solid transparent;
-    background: var(--accent);
-    color: #052e16;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, #ffffff), var(--accent));
+    color: #032612;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
-    transition: background 150ms ease, border-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+    box-shadow: 0 4px 14px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    transition: transform 200ms var(--spring), box-shadow 200ms ease, filter 180ms ease, background 180ms ease, border-color 180ms ease, opacity 180ms ease;
   }
 
   [data-theme="light"] .btn {
@@ -351,43 +516,51 @@ export function renderManagementHtml() {
   }
 
   .btn:hover:not(:disabled) {
-    background: var(--accent-hover);
+    filter: brightness(1.05);
+    transform: translateY(-1px);
+    box-shadow: 0 7px 20px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45);
   }
 
   .btn:active:not(:disabled) {
-    transform: translateY(1px);
+    transform: scale(0.96);
+    filter: brightness(0.97);
   }
 
   .btn:disabled {
-    opacity: 0.55;
+    opacity: 0.5;
     cursor: not-allowed;
+    transform: none;
   }
 
   .btn-secondary {
-    background: var(--surface);
+    background: var(--glass-strong);
     color: var(--text);
-    border-color: var(--border-strong);
+    border-color: var(--glass-border);
+    box-shadow: var(--shadow-sm), var(--specular);
   }
 
   .btn-secondary:hover:not(:disabled) {
-    background: var(--surface-hover);
-    border-color: var(--muted);
+    background: var(--glass-hover);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md), var(--specular);
   }
 
   .btn-danger {
     background: var(--err-soft);
     color: var(--err);
-    border-color: color-mix(in srgb, var(--err) 30%, transparent);
+    border-color: color-mix(in srgb, var(--err) 32%, transparent);
+    box-shadow: none;
   }
 
   .btn-danger:hover:not(:disabled) {
     background: var(--err);
     color: #ffffff;
+    box-shadow: 0 6px 18px rgba(255, 69, 58, 0.32);
   }
 
   .btn-sm {
-    height: 30px;
-    padding: 0 10px;
+    height: 31px;
+    padding: 0 12px;
     font-size: 12px;
   }
 
@@ -398,10 +571,10 @@ export function renderManagementHtml() {
 
   /* Content */
   .content {
-    max-width: 1200px;
+    max-width: 1220px;
     width: 100%;
     margin: 0 auto;
-    padding: 24px 28px 48px;
+    padding: 20px 20px 52px;
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -415,9 +588,15 @@ export function renderManagementHtml() {
 
   .view.active {
     display: flex;
+    animation: viewEnter 340ms var(--spring) both;
   }
 
-  /* Gate Banner when disconnected */
+  @keyframes viewEnter {
+    from { opacity: 0; transform: translateY(10px) scale(0.992); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  /* Gate Banner */
   .banner {
     display: flex;
     flex-wrap: wrap;
@@ -426,23 +605,26 @@ export function renderManagementHtml() {
     gap: 14px;
     padding: 16px 20px;
     border-radius: var(--radius-md);
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    box-shadow: var(--shadow-sm);
+    background: var(--glass-strong);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-sm), var(--specular);
+    animation: viewEnter 340ms var(--spring) both;
   }
 
   .banner-body {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 13px;
   }
 
   .banner-icon {
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    background: var(--info-soft);
-    color: var(--info);
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    background: var(--blue-soft);
+    color: var(--blue);
     display: grid;
     place-items: center;
     flex-shrink: 0;
@@ -456,18 +638,34 @@ export function renderManagementHtml() {
   }
 
   .kpi-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--glass);
+    backdrop-filter: blur(26px) saturate(185%);
+    -webkit-backdrop-filter: blur(26px) saturate(185%);
+    border: 1px solid var(--glass-border);
     border-radius: var(--radius-md);
-    padding: 16px 18px;
-    box-shadow: var(--shadow-sm);
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm), var(--specular);
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    transition: border-color 160ms ease;
+    gap: 9px;
+    transition: transform 260ms var(--spring), box-shadow 260ms ease, border-color 220ms ease, background 220ms ease;
+    animation: cardRise 420ms var(--spring) both;
+  }
+
+  .kpi-card:nth-child(1) { animation-delay: 20ms; }
+  .kpi-card:nth-child(2) { animation-delay: 65ms; }
+  .kpi-card:nth-child(3) { animation-delay: 110ms; }
+  .kpi-card:nth-child(4) { animation-delay: 155ms; }
+
+  @keyframes cardRise {
+    from { opacity: 0; transform: translateY(14px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
   }
 
   .kpi-card:hover {
+    transform: translateY(-3px);
+    background: var(--glass-strong);
+    box-shadow: var(--shadow-md), var(--specular);
     border-color: var(--border-strong);
   }
 
@@ -476,16 +674,16 @@ export function renderManagementHtml() {
     align-items: center;
     justify-content: space-between;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 500;
   }
 
   .kpi-val {
-    font-size: 28px;
+    font-size: 32px;
     font-weight: 700;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.03em;
     font-variant-numeric: tabular-nums;
-    line-height: 1.1;
+    line-height: 1.08;
   }
 
   .kpi-foot {
@@ -493,13 +691,20 @@ export function renderManagementHtml() {
     color: var(--muted);
   }
 
-  /* Panels / Cards */
+  /* Frosted Glass Cards */
   .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--glass);
+    backdrop-filter: blur(26px) saturate(185%);
+    -webkit-backdrop-filter: blur(26px) saturate(185%);
+    border: 1px solid var(--glass-border);
     border-radius: var(--radius-md);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-sm), var(--specular);
     overflow: hidden;
+    transition: box-shadow 260ms ease, border-color 220ms ease;
+  }
+
+  .card:hover {
+    box-shadow: var(--shadow-md), var(--specular);
   }
 
   .card-head {
@@ -508,8 +713,9 @@ export function renderManagementHtml() {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 14px 18px;
+    padding: 15px 20px;
     border-bottom: 1px solid var(--border);
+    background: var(--glass-subtle);
   }
 
   .card-title-wrap {
@@ -520,12 +726,13 @@ export function renderManagementHtml() {
 
   .card-title {
     margin: 0;
-    font-size: 14px;
+    font-size: 14.5px;
     font-weight: 600;
+    letter-spacing: -0.01em;
   }
 
   .card-body {
-    padding: 16px 18px;
+    padding: 18px 20px;
   }
 
   .card-body.flush {
@@ -552,11 +759,11 @@ export function renderManagementHtml() {
 
   th {
     text-align: left;
-    padding: 10px 16px;
+    padding: 11px 18px;
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     color: var(--muted);
     background: var(--bg-subtle);
     border-bottom: 1px solid var(--border);
@@ -564,22 +771,14 @@ export function renderManagementHtml() {
   }
 
   td {
-    padding: 11px 16px;
+    padding: 12px 18px;
     border-bottom: 1px solid var(--border);
     vertical-align: middle;
   }
 
-  tbody tr:last-child td {
-    border-bottom: none;
-  }
-
-  tbody tr {
-    transition: background 140ms ease;
-  }
-
-  tbody tr:hover {
-    background: var(--surface-hover);
-  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr { transition: background 160ms ease; }
+  tbody tr:hover { background: var(--surface-hover); }
 
   .mono {
     font-family: var(--font-mono);
@@ -589,12 +788,12 @@ export function renderManagementHtml() {
 
   .code-pill {
     display: inline-block;
-    padding: 2px 7px;
-    border-radius: 6px;
+    padding: 3px 8px;
+    border-radius: 7px;
     background: var(--bg-subtle);
     border: 1px solid var(--border);
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--text-secondary);
   }
 
@@ -602,9 +801,9 @@ export function renderManagementHtml() {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 9px;
+    padding: 3px 10px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -617,7 +816,7 @@ export function renderManagementHtml() {
 
   .muted { color: var(--muted); }
   .empty {
-    padding: 36px 16px;
+    padding: 40px 16px;
     text-align: center;
     color: var(--muted);
     font-size: 13px;
@@ -630,54 +829,108 @@ export function renderManagementHtml() {
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 10px;
-    padding: 12px 16px;
+    padding: 14px 18px;
     margin: 14px 18px 0;
-    border-radius: var(--radius-sm);
+    border-radius: 14px;
     background: var(--accent-soft);
-    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+    animation: viewEnter 260ms var(--spring) both;
   }
 
-  .pair-box.show {
-    display: flex;
-  }
+  .pair-box.show { display: flex; }
 
-  /* Filter Pills */
+  /* Apple Segmented Filter Pills */
   .pills {
-    display: flex;
+    display: inline-flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
   }
 
   .pill {
     height: 28px;
-    padding: 0 10px;
+    padding: 0 12px;
     border-radius: 999px;
-    border: 1px solid var(--border-strong);
+    border: 1px solid transparent;
     background: transparent;
     color: var(--text-secondary);
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    transition: all 140ms ease;
+    transition: all 200ms var(--spring);
   }
 
-  .pill:hover {
-    border-color: var(--muted);
-    color: var(--text);
-  }
+  .pill:hover { color: var(--text); }
 
   .pill.active {
-    background: var(--accent-soft);
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-    color: var(--accent);
+    background: var(--glass-strong);
+    border-color: var(--glass-border);
+    color: var(--text);
     font-weight: 600;
+    box-shadow: var(--shadow-sm);
   }
+
+  /* Policy Fieldset */
+  #wm-policy {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    padding: 15px 18px;
+    margin: 0 0 20px;
+    border: 1px solid var(--glass-border);
+    border-radius: 16px;
+    background: var(--glass-subtle);
+    box-shadow: var(--specular);
+    min-width: 0;
+  }
+
+  #wm-policy legend {
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  #wm-policy label {
+    color: var(--text);
+    display: inline-flex;
+    gap: 7px;
+    align-items: center;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 180ms ease, background 180ms ease;
+  }
+
+  #wm-policy label:hover {
+    border-color: var(--border-strong);
+    background: var(--glass-hover);
+  }
+
+  #wm-policy input[type="checkbox"] {
+    accent-color: var(--accent);
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+  }
+
+  #wm-policy small { color: var(--muted); }
+
+  select option { background: var(--surface); color: var(--text); }
 
   /* Remote Query Form */
   .form-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 12px;
+    gap: 14px;
     align-items: end;
   }
 
@@ -694,17 +947,18 @@ export function renderManagementHtml() {
   }
 
   .result-panel {
-    margin-top: 16px;
-    padding: 16px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
+    margin-top: 18px;
+    padding: 18px;
+    border-radius: 16px;
+    background: var(--glass-subtle);
     border: 1px solid var(--border);
+    animation: viewEnter 280ms var(--spring) both;
   }
 
   .stat-bars {
     display: grid;
-    gap: 10px;
-    margin-top: 12px;
+    gap: 11px;
+    margin-top: 14px;
   }
 
   .stat-row {
@@ -716,7 +970,7 @@ export function renderManagementHtml() {
   }
 
   .bar-track {
-    height: 8px;
+    height: 9px;
     border-radius: 999px;
     background: var(--border);
     overflow: hidden;
@@ -725,56 +979,77 @@ export function renderManagementHtml() {
   .bar-fill {
     height: 100%;
     border-radius: 999px;
-    background: var(--accent);
-    transition: width 300ms ease;
+    background: linear-gradient(90deg, var(--accent), var(--blue));
+    transition: width 520ms var(--spring);
   }
 
   pre.json-out {
-    margin: 12px 0 0;
-    padding: 12px;
-    border-radius: var(--radius-sm);
-    background: var(--bg);
+    margin: 14px 0 0;
+    padding: 14px 16px;
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
     border: 1px solid var(--border);
     font-family: var(--font-mono);
     font-size: 12px;
+    line-height: 1.6;
     overflow-x: auto;
-    max-height: 320px;
+    max-height: 340px;
     color: var(--text-secondary);
   }
 
-  /* Toast & Modal */
+  /* Toast & Glass Modal */
   .toast-wrap {
     position: fixed;
-    right: 20px;
-    bottom: 20px;
+    right: 22px;
+    bottom: 22px;
     z-index: 60;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 9px;
     max-width: 360px;
   }
 
   .toast {
-    padding: 11px 14px;
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    box-shadow: var(--shadow-md);
+    padding: 12px 16px;
+    border-radius: 15px;
+    background: var(--glass-strong);
+    backdrop-filter: blur(26px) saturate(190%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-lg), var(--specular);
     font-size: 13px;
+    font-weight: 500;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    animation: toastIn 320ms var(--spring) both;
   }
 
-  .toast.ok { border-left: 3px solid var(--ok); }
-  .toast.err { border-left: 3px solid var(--err); }
-  .toast.info { border-left: 3px solid var(--info); }
+  .toast::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--info);
+  }
+
+  .toast.ok::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .toast.err::before { background: var(--err); box-shadow: 0 0 8px var(--err); }
+  .toast.info::before { background: var(--blue); box-shadow: 0 0 8px var(--blue); }
+
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateY(14px) scale(0.95); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
 
   .modal-backdrop {
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgba(2, 6, 23, 0.65);
+    background: rgba(5, 10, 22, 0.52);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     display: none;
     place-items: center;
     padding: 16px;
@@ -782,53 +1057,57 @@ export function renderManagementHtml() {
 
   .modal-backdrop.open {
     display: grid;
+    animation: fadeIn 180ms ease both;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 
   .modal {
     width: 100%;
-    max-width: 420px;
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    padding: 20px;
-    box-shadow: var(--shadow-md);
+    max-width: 430px;
+    background: var(--glass-strong);
+    backdrop-filter: blur(32px) saturate(190%);
+    -webkit-backdrop-filter: blur(32px) saturate(190%);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+    box-shadow: var(--shadow-lg), var(--specular);
+    animation: modalPop 300ms var(--spring) both;
   }
 
-  .modal h3 {
-    margin: 0 0 8px;
-    font-size: 16px;
+  @keyframes modalPop {
+    from { opacity: 0; transform: scale(0.93) translateY(8px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
   }
 
-  .modal p {
-    margin: 0 0 18px;
-    color: var(--text-secondary);
-    font-size: 13px;
-  }
-
-  .modal-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-  }
+  .modal h3 { margin: 0 0 8px; font-size: 17px; letter-spacing: -0.015em; }
+  .modal p { margin: 0 0 20px; color: var(--text-secondary); font-size: 13.5px; line-height: 1.55; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 9px; }
 
   /* Mobile Nav */
   .mobile-nav {
     display: none;
     overflow-x: auto;
     gap: 6px;
-    padding: 10px 16px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    margin: 10px 14px 0;
+    padding: 6px;
+    border-radius: 999px;
+    background: var(--glass);
+    backdrop-filter: blur(22px) saturate(180%);
+    border: 1px solid var(--glass-border);
   }
 
   @media (max-width: 980px) {
     .shell { grid-template-columns: 1fr; }
     .sidebar { display: none; }
     .mobile-nav { display: flex; }
+    .topbar { margin: 12px 14px 0; padding: 12px 16px; }
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .two-col { grid-template-columns: 1fr; }
-    .topbar { padding: 12px 16px; }
-    .content { padding: 16px 16px 40px; }
+    .content { padding: 14px 14px 40px; }
   }
 
   @media (max-width: 560px) {
@@ -836,14 +1115,20 @@ export function renderManagementHtml() {
     .token-input { width: 100%; min-width: 180px; }
     .toolbar { width: 100%; }
   }
-:root{color-scheme:light} :root[data-theme=dark]{color-scheme:dark} #wm-policy{display:flex;align-items:center;flex-wrap:wrap;gap:16px;padding:16px;margin:0 0 20px;border:1px solid var(--border);border-radius:12px;min-width:0} #wm-policy label{color:var(--text);display:flex;gap:6px;align-items:center}#wm-policy small{color:var(--text-secondary)} select option{background:var(--surface);color:var(--text)}</style>
+</style>
 </head>
 <body>
+<div class="ambient" aria-hidden="true">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+
 <div class="shell">
   <aside class="sidebar" aria-label="主导航">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
       </div>
       <div>
         <div class="brand-title">微信记忆</div>
@@ -853,25 +1138,25 @@ export function renderManagementHtml() {
 
     <nav class="nav" role="tablist">
       <button class="nav-btn active" data-view="overview" onclick="switchView('overview')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
         <span>总览面板</span>
       </button>
       <button class="nav-btn" data-view="devices" onclick="switchView('devices')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2.5"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span>设备与配对</span>
         <span class="nav-count" id="nav-devices-count">0</span>
       </button>
       <button class="nav-btn" data-view="remote" onclick="switchView('remote')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
         <span>远程查询</span>
       </button>
       <button class="nav-btn" data-view="runs" onclick="switchView('runs')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
         <span>同步监控</span>
         <span class="nav-count" id="nav-runs-count">0</span>
       </button>
       <button class="nav-btn" data-view="audit" onclick="switchView('audit')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         <span>审计日志</span>
         <span class="nav-count" id="nav-audit-count">0</span>
       </button>
@@ -897,13 +1182,13 @@ export function renderManagementHtml() {
       </div>
       <div class="toolbar">
         <div class="token-box">
-          <input id="token" class="input token-input" type="password" placeholder="管理员令牌（仅保存在当前会话）" aria-label="管理员令牌" autocomplete="off">
+          <input id="token" class="input token-input" type="password" placeholder="管理员令牌（仅驻留内存）" aria-label="管理员令牌" autocomplete="off">
           <button class="icon-btn-inline" type="button" onclick="toggleTokenMask()" aria-label="显示或隐藏令牌" title="显示/隐藏令牌">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </div>
         <button class="btn" id="connect-btn" type="button" onclick="connect()">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           <span>连接刷新</span>
         </button>
         <button class="btn btn-secondary btn-sm" id="auto-btn" type="button" onclick="toggleAutoRefresh()" title="每 15 秒自动刷新">自动刷新：关</button>
@@ -928,7 +1213,7 @@ export function renderManagementHtml() {
       <div class="banner" id="auth-banner">
         <div class="banner-body">
           <div class="banner-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2.5"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           </div>
           <div>
             <strong>请输入管理员令牌以连接控制面</strong>
@@ -1041,7 +1326,15 @@ export function renderManagementHtml() {
             <span class="badge badge-info">经由 /mcp 下发至在线工作台</span>
           </div>
           <div class="card-body">
-            <fieldset disabled id="wm-policy"><legend>目标设备的云端查询权限</legend><label><input type="checkbox" value="group_stats">群统计</label><label><input type="checkbox" value="recent_messages">最近消息</label><label><input type="checkbox" value="search_messages">关键词搜索</label><button class="btn btn-secondary" type="button" onclick="savePolicy()">保存权限</button><small>查询结果会传至云端。附件保持关闭。</small></fieldset><form class="form-grid" onsubmit="runRemoteQuery(event)">
+            <fieldset disabled id="wm-policy">
+              <legend>目标设备的云端查询权限</legend>
+              <label><input type="checkbox" value="group_stats">群统计</label>
+              <label><input type="checkbox" value="recent_messages">最近消息</label>
+              <label><input type="checkbox" value="search_messages">关键词搜索</label>
+              <button class="btn btn-secondary btn-sm" type="button" onclick="savePolicy()">保存权限</button>
+              <small>查询结果会传至云端。附件保持关闭。</small>
+            </fieldset>
+            <form class="form-grid" onsubmit="runRemoteQuery(event)">
               <div class="field">
                 <label for="rq-device">目标设备</label>
                 <select id="rq-device" class="select"></select>
@@ -1114,7 +1407,7 @@ export function renderManagementHtml() {
         <div class="card">
           <div class="card-head">
             <div class="card-title-wrap"><h2 class="card-title">操作审计日志</h2></div>
-            <input id="audit-search" class="input" placeholder="筛选动作、来源或目标 ID..." oninput="renderAudit()" style="width:240px;height:32px">
+            <input id="audit-search" class="input" placeholder="筛选动作、来源或目标 ID..." oninput="renderAudit()" style="width:248px;height:33px;border-radius:999px">
           </div>
           <div class="card-body flush">
             <div class="table-wrap">
@@ -1130,7 +1423,7 @@ export function renderManagementHtml() {
   </div>
 </div>
 
-<div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+<div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="if(event.target===this)closeModal()">
   <div class="modal">
     <h3 id="modal-title">确认吊销设备</h3>
     <p id="modal-desc"></p>
@@ -1145,7 +1438,8 @@ export function renderManagementHtml() {
 
 <script>
 const root = document.documentElement;
-let savedTheme;try{savedTheme=localStorage.getItem('wm_theme')}catch{}
+let savedTheme;
+try { savedTheme = localStorage.getItem('wm_theme'); } catch {}
 if (savedTheme === 'light' || savedTheme === 'dark') {
   root.dataset.theme = savedTheme;
 } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -1154,7 +1448,10 @@ if (savedTheme === 'light' || savedTheme === 'dark') {
   root.dataset.theme = 'light';
 }
 
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',e=>{if(!savedTheme)root.dataset.theme=e.matches?'dark':'light'});
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+  if (!savedTheme) root.dataset.theme = e.matches ? 'dark' : 'light';
+});
+
 const state = {
   devices: [],
   runs: [],
@@ -1177,7 +1474,8 @@ const VIEW_SUBTITLES = {
 function toggleTheme() {
   const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
   root.dataset.theme = next;
-  try{localStorage.setItem('wm_theme',next)}catch{} savedTheme=next;
+  try { localStorage.setItem('wm_theme', next); } catch {}
+  savedTheme = next;
 }
 
 function toggleTokenMask() {
@@ -1213,7 +1511,12 @@ function toast(msg, kind = 'info') {
   el.className = 'toast ' + kind;
   el.textContent = msg;
   wrap.appendChild(el);
-  setTimeout(() => { el.remove(); }, 3600);
+  setTimeout(() => {
+    el.style.transition = 'opacity 220ms ease, transform 220ms ease';
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(8px) scale(0.96)';
+    setTimeout(() => el.remove(), 240);
+  }, 3400);
 }
 
 function setConnStatus(ok, label) {
@@ -1312,7 +1615,7 @@ function renderDevices() {
   const prev = sel.value;
   sel.innerHTML = active.map(d => '<option value="' + esc(d.id) + '">' + esc(d.name) + (isOnline(d) ? ' (在线)' : ' (离线)') + '</option>').join('') || '<option value="">无可用设备</option>';
   if (prev && active.some(d => d.id === prev)) sel.value = prev;
-  if(sel.value!==loadedDevice)loadPolicy();
+  if (sel.value !== loadedDevice) loadPolicy();
 }
 
 function statusPill(status) {
@@ -1366,38 +1669,42 @@ function renderAudit() {
   document.getElementById('audit-body').innerHTML = rows || '<tr><td colspan="4" class="empty">暂无匹配审计记录</td></tr>';
 }
 
-const policyBox=document.getElementById('wm-policy');
-const target=document.getElementById('rq-device');
-let loadedDevice='';
-async function loadPolicy(){
- const id=target.value;
- loadedDevice='';
- policyBox.disabled=true;
- if(!id)return;
- try{
- const data=await api('/v1/admin/query-policy?device='+encodeURIComponent(id));
- if(id!==target.value)return;
- for(const el of policyBox.querySelectorAll('input'))el.checked=data.tools.includes(el.value);
- loadedDevice=id;
- policyBox.disabled=false;
- }catch(e){toast(e.message,'err')}
+const policyBox = document.getElementById('wm-policy');
+const target = document.getElementById('rq-device');
+let loadedDevice = '';
+
+async function loadPolicy() {
+  const id = target.value;
+  loadedDevice = '';
+  policyBox.disabled = true;
+  if (!id) return;
+  try {
+    const data = await api('/v1/admin/query-policy?device=' + encodeURIComponent(id));
+    if (id !== target.value) return;
+    for (const el of policyBox.querySelectorAll('input')) el.checked = data.tools.includes(el.value);
+    loadedDevice = id;
+    policyBox.disabled = false;
+  } catch (e) { toast(e.message, 'err'); }
 }
-target.addEventListener('change',loadPolicy);
-async function savePolicy(){
- const id=target.value;
- if(!id||id!==loadedDevice)return;
- const tools=Array.from(policyBox.querySelectorAll('input:checked'),el=>el.value);
- try{
- await api('/v1/admin/query-policy?device='+encodeURIComponent(id),{method:'POST',body:JSON.stringify({tools})});
- toast('已保存，后续查询按新设置执行','ok');
- await loadPolicy();
- }catch(e){toast(e.message,'err')}
+target.addEventListener('change', loadPolicy);
+
+async function savePolicy() {
+  const id = target.value;
+  if (!id || id !== loadedDevice) return;
+  const tools = Array.from(policyBox.querySelectorAll('input:checked'), el => el.value);
+  try {
+    await api('/v1/admin/query-policy?device=' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify({ tools }) });
+    toast('已保存，后续查询按新设置执行', 'ok');
+    await loadPolicy();
+  } catch (e) { toast(e.message, 'err'); }
 }
-document.getElementById('devices-body').addEventListener('click',e=>{
- const id=e.target.dataset.revoke;
- const d=state.devices.find(x=>x.id===id);
- if(d)confirmRevoke(id,d.name);
+
+document.getElementById('devices-body').addEventListener('click', e => {
+  const id = e.target.dataset.revoke;
+  const d = state.devices.find(x => x.id === id);
+  if (d) confirmRevoke(id, d.name);
 });
+
 async function connect(silent = false) {
   const input = document.getElementById('token');
   const inputTok = input.value.trim();
@@ -1485,6 +1792,10 @@ function closeModal() {
   document.getElementById('confirm-modal').classList.remove('open');
 }
 
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.pendingRevokeId) closeModal();
+});
+
 document.getElementById('modal-confirm-btn').addEventListener('click', async () => {
   const id = state.pendingRevokeId;
   if (!id) return;
@@ -1527,19 +1838,20 @@ async function runRemoteQuery(ev) {
   try {
     const args = { device_id, tool, group_alias, hours };
     if (tool === 'search_messages') args.keyword = keyword;
-    const sub = await api('/mcp', {
+    const sub = await api('/v1/admin/mcp', {
       method: 'POST',
       body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: 'memory_submit_query', arguments: args } }),
     });
     const subData = sub?.result?.structuredContent || JSON.parse(sub?.result?.content?.[0]?.text || '{}');
-    const qid = subData.query_id || subData.id; if(!qid)throw new Error(sub.error?.message||subData.error||"无法提交查询，请检查功能权限");
+    const qid = subData.query_id || subData.id;
+    if (!qid) throw new Error(sub.error?.message || subData.error || '无法提交查询，请检查功能权限');
     document.getElementById('rq-res-id').textContent = qid || '';
     badge.textContent = subData.status || 'pending';
     jsonEl.textContent = '等待本地工作台认领并执行...';
 
     for (let i = 0; i < 15; i++) {
       await new Promise(r => setTimeout(r, 2000));
-      const poll = await api('/mcp', {
+      const poll = await api('/v1/admin/mcp', {
         method: 'POST',
         body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: 'memory_get_query_result', arguments: { query_id: qid } } }),
       });
