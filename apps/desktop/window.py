@@ -719,6 +719,10 @@ def main():
         root.destroy()
         return
     try:
+        if "--tk" not in sys.argv:
+            from web_console import launch_studio
+            launch_studio()
+            return
         root = tk.Tk()
         app = Console(root)
         app.monitor()

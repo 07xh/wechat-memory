@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import sys
 
-FILES = """apple_ui.py group_queries.py group_names.py reader_ui.py messages.py setup_ui.py window.py background.py launcher.py audit.py batch.py connect.py dashboard.py demo.py demo_provider.py example.json
+FILES = """apple_ui.py web_console.py group_queries.py group_names.py reader_ui.py messages.py setup_ui.py window.py background.py launcher.py audit.py batch.py connect.py dashboard.py demo.py demo_provider.py example.json
 local_client.py preview.py receipt.py resources.py review.py rules.py schedule.ps1 migrate_jobs.ps1
 scheduled.py snapshot_run.py task_subject.py upstream.lock service_manager.py dida_client.py dedup_store.py multimedia.py remote_worker.py cloud_link.py cloud_poll.py binding.py dispatch.py""".split()
 
