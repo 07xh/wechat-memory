@@ -60,6 +60,9 @@ def change(source, root, rollback=False):
     if check(target) != key:
         raise ValueError("版本目录损坏")
     smoke(target)
+    dispatch = target / "payload" / "dispatch.py"
+    if dispatch.exists():
+        replace(root / "dispatch.py", dispatch.read_bytes())
     replace(root / "memory.py", (target / "payload" / "launcher.py").read_bytes())
     replace(root / "WeChatMemory.pyw", b'import sys,json,pathlib\nr=pathlib.Path(__file__).resolve().parent\nk=json.loads((r/"current.json").read_bytes())[0]\nsys.path.insert(0,str(r/"versions"/k/"payload"))\nfrom window import main\nmain()\n')
     replace(state, json.dumps(([key] + [n for n in history if n != key])[:2]).encode())
@@ -77,6 +80,6 @@ if __name__ == "__main__":
         current = change(Path(__file__).resolve().parent, root, args.action == "rollback")
         print("当前版本目录", current)
         print("启动入口", root / "memory.py")
-        print("未变更计划任务。已有任务仍引用原版本路径。")
+        print("未变更任务或个人配置。已迁移到 dispatch.py 的后台任务自动跟随版本。")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.exit("未切换版本：" + str(exc))

@@ -6,8 +6,8 @@ import shutil
 import sys
 
 FILES = """group_queries.py reader_ui.py messages.py setup_ui.py window.py background.py launcher.py audit.py batch.py connect.py dashboard.py demo.py demo_provider.py example.json
-local_client.py preview.py receipt.py resources.py review.py rules.py schedule.ps1
-scheduled.py snapshot_run.py task_subject.py upstream.lock service_manager.py dida_client.py dedup_store.py multimedia.py remote_worker.py cloud_link.py""".split()
+local_client.py preview.py receipt.py resources.py review.py rules.py schedule.ps1 migrate_jobs.ps1
+scheduled.py snapshot_run.py task_subject.py upstream.lock service_manager.py dida_client.py dedup_store.py multimedia.py remote_worker.py cloud_link.py cloud_poll.py binding.py dispatch.py""".split()
 
 
 def build(out):

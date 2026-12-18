@@ -21,7 +21,7 @@ npm test
 
 本地读取需要已配置并授权的上游服务。迁移期间保留旧系统作为唯一写入端，新版使用 `sync_preview` 对账。定时任务可在主配置中设置 `"transcribeVoice": true` 请求上游转写，语音候选进入人工复核。修改主配置会重新计算扫描范围。
 
-状态上报与远程查询分别启用。桌面应用或计划任务进程需要通过环境变量 `WECHAT_CLOUD_DEVICE_TOKEN` 获取配对后的设备令牌。不要将令牌写入仓库。开发版只连接 `https://wechat-cloud-dev.3267597860.workers.dev`。主配置为 `local.json` 时，在同目录建立 `local.json.cloud.json`，内容示例如下。
+状态上报与远程查询分别启用。已迁移的默认配置使用当前 Windows 用户的 DPAPI 设备凭据。其他配置可通过环境变量 `WECHAT_CLOUD_DEVICE_TOKEN` 获取配对后的设备令牌。不要将令牌写入仓库。开发版只连接 `https://wechat-cloud-dev.3267597860.workers.dev`。主配置为 `local.json` 时，在同目录建立 `local.json.cloud.json`，内容示例如下。
 
 ```json
 {
@@ -33,8 +33,8 @@ npm test
 ```
 
 - 状态上报只发送客户端版本、运行状态和固定错误码。静默时段、缓存命中和查看历史不触发上报。部分群失败记为 `local_partial`。网络失败时保留本地结果，结束回执丢失可能使云端记录停留在运行中。
-- 启用远程查询前核对群代号和群 ID 与主配置一致，将 `remoteQueries` 设为 true 后重新加载配置。工作台打开期间轮询，设备请求会更新最近联系时间。切换配置或关闭窗口会停止后续轮询。移除授权后已领取的请求可能等到过期。
-- `group_stats` 只回传总数和类型分布。按需增加 `search_messages`、`recent_messages` 或 `list_resources` 会回传相应消息片段或资源名称。云端会保存查询参数及结果，查询超时不代表删除数据。要求数据完全留在本机时请保持两个开关关闭。
+- 启用远程查询前核对群代号和群 ID 与主配置一致，将 `remoteQueries` 设为 true 后重新加载配置。托管模式由登录任务独立轮询，关闭窗口不影响服务。非托管模式随窗口关闭停止。移除授权后已领取的请求可能等到过期。
+- `group_stats` 只回传总数和类型分布。按需增加 `search_messages` 或 `recent_messages` 会回传相应消息片段，远程附件列表关闭。云端会保存查询参数及结果，查询超时不代表删除数据。要求数据完全留在本机时请保持两个开关关闭。
 - 独立命令行 `remote_worker.py` 使用独立参数，不读取上述桌面授权文件。不要与工作台并行启动。
 
 ## 离线对账
@@ -167,7 +167,14 @@ python -X utf8 $entry demo
 python -X utf8 $entry connect preview "$HOME/wechat-memory-local.json"
 ```
 
-新版本再次执行 Install.cmd，使用 Rollback.cmd 切回上一个已安装版本。保留旧目录和外部配置。已注册的计划任务仍指向之前的版本目录，切换计划任务需手动使用目标目录下的 schedule.ps1 重新注册。安装包不捆绑 Python、微信读取引擎或滴答服务，不自动注册任务，不部署云端。请先运行 demo，再按上面的授权服务说明配置。
+新版本运行 Install.cmd，回退使用 Rollback.cmd。已迁移的后台任务在下轮启动时读取 current.json。升级后重新打开工作台。更早版本不具备新版功能，退回这些版本期间远程轮询会暂停。
+
+### 已配对 Windows 设备的升级
+
+- 在同一 Windows 用户下原位升级。安装器只切换程序版本。主配置及旁边的 .cloud.json、.audit.sqlite、用户目录中的 .wechat-memory 和 .wechat-cli 不进安装包。DPAPI 凭据不能保证跨用户、换机或系统重装后继续使用。
+- 已有自动同步和独立云端轮询两个任务的用户，首次从固定路径迁移时，在已安装版本的 payload 目录运行 .\migrate_jobs.ps1 -WhatIf 核对，再运行 .\migrate_jobs.ps1。脚本沿用现有任务、登录身份、触发器和用户授权。以后的升级不需重复迁移。新装不会自动开通查询或正式写入。
+- 工作台退出后，已登录且保持唤醒的设备每 15 分钟检查一次，按北京时间 07:00 至 23:15 前执行。远程查询独立运行。睡眠、注销、关机期间无法实时读取，恢复后同步按上次成功位置继续，远程请求可能过期。
+- 云端更新先应用 apps/cloud/migrations/0005_query_policy.sql，再发布 Worker。该迁移可重复执行，保留已有设备策略。远程查询页可按设备关闭或开启三项工具，本地授权仍限制可查范围。
 
 ## 首次配置与检查连接
 

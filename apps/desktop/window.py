@@ -11,7 +11,9 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from background import events_path
-from cloud_link import start_remote
+import webbrowser
+from cloud_link import start_remote, managed, BASE as CLOUD_BASE
+from binding import cloud_status, dida_status, DEFAULT_CFG
 from setup_ui import editor
 from reader_ui import open_reader
 
@@ -47,6 +49,19 @@ class Console:
             frame = ttk.Frame(body)
             frame.pack(fill="x", pady=5)
             return frame
+
+        self.binding = tk.StringVar()
+        self.dida = tk.StringVar()
+        self.responses = queue.Queue()
+        self.generation = 0
+        bar = line()
+        ttk.Label(bar, textvariable=self.binding).pack(side="left")
+        ttk.Button(
+            bar, text="云端管理", command=lambda: webbrowser.open(CLOUD_BASE + "/ui")
+        ).pack(side="right")
+        ttk.Button(bar, text="刷新绑定", command=self.verify).pack(side="right", padx=5)
+        ttk.Label(bar, textvariable=self.dida).pack(side="left", padx=14)
+        self.receive_status()
         bar = line()
         ttk.Label(bar, textvariable=self.name).pack(side="left")
         ttk.Button(bar, text="消息阅读", command=lambda:open_reader(self)).pack(side="right")
@@ -85,6 +100,41 @@ class Console:
         self.refresh()
         self.poll()
         root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def verify(self):
+        self.generation += 1
+        gen = self.generation
+        if not managed(self.config):
+            self.binding.set("未启用托管绑定")
+            self.dida.set("请检查连接")
+            return
+        self.binding.set("正在验证 Cloudflare…")
+        self.dida.set("正在验证滴答…")
+
+        def probe(kind, fn):
+            try:
+                result = fn()
+            except Exception:
+                result = "配置不可用"
+            self.responses.put((gen, kind, result))
+
+        for kind, fn in [
+            ("binding", cloud_status),
+            (
+                "dida",
+                lambda: dida_status(
+                    json.loads(DEFAULT_CFG.read_text(encoding="utf-8-sig"))
+                ),
+            ),
+        ]:
+            threading.Thread(target=probe, args=(kind, fn), daemon=True).start()
+
+    def receive_status(self):
+        while not self.responses.empty():
+            gen, kind, result = self.responses.get()
+            if gen == self.generation:
+                getattr(self, kind).set(result)
+        self.root.after(200, self.receive_status)
 
     def close(self):
         if self.busy:
@@ -139,6 +189,7 @@ class Console:
         self.remote_stop.set()
         self.more = None
         self.page = None
+        self.verify()
         self.name.set(self.config.name)
         self.group.set("")
         self.group["values"] = ()
@@ -147,7 +198,8 @@ class Console:
             names = list(data["groups"])
             self.group["values"] = names
             self.group.current(0)
-            self.remote_stop = start_remote(self.config, self.bus.put)
+            if not managed(self.config):
+                self.remote_stop = start_remote(self.config, self.bus.put)
             self.write("已加载群代号。请仅使用本人维护的配置，配置可启动本机程序。")
         except Exception:
             self.write("未加载有效配置。可先运行演示，无需登录。")
@@ -167,6 +219,32 @@ class Console:
             self.more = None
         if cmd != "demo" and cmd != "Remove" and not self.config.is_file():
             self.write("请先选择本机配置文件。")
+            return
+        if cmd in ("Install", "Remove") and managed(self.config):
+            action = (
+                "Enable-ScheduledTask" if cmd == "Install" else "Disable-ScheduledTask"
+            )
+            message = "恢复" if cmd == "Install" else "暂停"
+            if not messagebox.askyesno(
+                "计划任务", message + "微信与滴答同步？云端查询单独运行。"
+            ):
+                return
+            script = (
+                "$ErrorActionPreference='Stop'; $n='WechatMemory-ReadOnlyAudit-'"
+                "+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+                + action
+                + " -TaskName $n | Out-Null"
+            )
+            self.busy = True
+            self.state.set("运行中")
+            args = [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script,
+            ]
+            threading.Thread(target=self.worker, args=(args, cmd), daemon=True).start()
             return
         if cmd in ("Install", "audit", "plan"):
             try:
@@ -191,6 +269,7 @@ class Console:
         elif cmd == "check":
             if not messagebox.askyesno("检查连接","将启动所选配置中的程序并检查工具列表。仅继续使用本人信任的配置。"):
                 return
+            self.verify()
             args += [str(BASE/"setup_ui.py"), str(self.config)]
         elif cmd == "demo":
             args.append(str(BASE/"demo.py"))

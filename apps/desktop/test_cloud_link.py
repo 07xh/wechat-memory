@@ -87,6 +87,17 @@ class DesktopBridge(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(http.call_args.args[2], {"status": "failed", "errorCode": "local_failed"})
 
+    def test_device_key_requires_managed_default_profile(self):
+        with patch.dict(os.environ, WECHAT_CLOUD_DEVICE_TOKEN=""), \
+                patch("dida_client._unprotect_dpapi_b64") as decrypt:
+            self.assertEqual(cloud_link.token(self.path), "")
+            decrypt.assert_not_called()
+
+    def test_attachment_scope_is_not_enabled(self):
+        self.options["tools"].append("list_resources")
+        self.enable()
+        self.assertIsNone(cloud_link.scope(self.path))
+
     def test_stop_and_revoke(self):
         self.assertIsNone(cloud_link.scope(self.path))
         self.enable()

@@ -54,6 +54,12 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   const submit = () => call("memory_submit_query", {
     device_id: device.id, group_alias: "demo-group", tool: "group_stats",
   });
+  const policy = "/v1/admin/query-policy?device=" + device.id;
+  assert.deepEqual((await post(policy, {tools: []})).tools, []);
+  await assert.rejects(submit);
+  await assert.rejects(post(policy, {tools: ["list_resources"]}));
+  await assert.rejects(post(policy, {tools: ["group_stats"]}, deviceToken));
+  await post(policy, {tools: ["group_stats"]});
   const { query_id, expires_at } = await submit();
   assert.ok(Date.parse(expires_at) - Date.now() > 110000);
   const base = "/v1/devices/me/queries/";
@@ -74,5 +80,10 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
     assert.equal(result.error_code, reason);
     assert.equal(result.result, null);
   }
+  const revoked = await submit();
+  assert.equal((await post(base + "claim", {}, deviceToken)).query.id, revoked.query_id);
+  await post(policy, {tools: []});
+  await post(base + revoked.query_id + "/complete", {result: {text: "discard"}}, deviceToken);
+  assert.equal(db.prepare("SELECT result_json FROM remote_queries WHERE id=?").get(revoked.query_id).result_json, null);
   assert.equal(db.prepare("SELECT count(*) AS n FROM audit_events WHERE details_json LIKE '%demo-group%'").get().n, 0);
 });

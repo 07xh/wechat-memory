@@ -8,6 +8,7 @@ import worker, { sha256Hex } from "../src/index.js";
 class QueryFakeDB {
   constructor() {
     this.devices = new Map();
+    this.policy = new Map();
     this.queries = new Map();
     this.audits = [];
   }
@@ -18,6 +19,8 @@ class QueryFakeDB {
       bind(...values) {
         return {
           async first() {
+            if (sql.includes("FROM wm_query_policy")) return db.policy.get(values[0]);
+            if (sql.includes("SELECT tool_name FROM remote_queries")) return db.queries.get(values[1]);
             if (sql.includes("WHERE token_hash = ?")) {
               const row = [...db.devices.values()].find((d) => d.token_hash === values[0] && d.revoked_at === null);
               return row ? { id: row.id, name: row.name, created_at: row.created_at, last_seen_at: row.last_seen_at, revoked_at: row.revoked_at } : null;
@@ -100,6 +103,10 @@ test("management web console serves responsive dark-mode HTML", async () => {
   const html = await res.text();
   assert.match(html, /微信记忆 · 管理控制台/);
   assert.match(html, /prefers-color-scheme: dark/);
+  assert.match(html, /id="wm-policy"/);
+  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    assert.doesNotThrow(() => new Function(script));
+  }
 });
 
 test("remote MCP supports initialize, tools/list, submit, device claim/complete, and cancel", async () => {
@@ -245,6 +252,7 @@ test("E2E: remote MCP -> Cloud Worker -> Python remote_worker.py -> demo_provide
       return r.json();
     };
 
+    db.policy.set(deviceId, { tools: JSON.stringify(["recent_messages"]) });
     // 1. Authorized query via MCP
     const sub1 = await mcp({
       jsonrpc: "2.0",
@@ -301,7 +309,7 @@ test("E2E: remote MCP -> Cloud Worker -> Python remote_worker.py -> demo_provide
 test("only one claimant wins and late completions are rejected", async () => {
   const {claimPendingQuery, completeQuery} = await import("../src/remote_mcp.js");
   const db = new QueryFakeDB();
-  const row = {id:"race",device_id:"dev",status:"pending",expires_at:"2099-01-01T00:00:00.000Z",params_json:"{}"};
+  const row = {id:"race",tool_name:"group_stats",device_id:"dev",status:"pending",expires_at:"2099-01-01T00:00:00.000Z",params_json:"{}"};
   db.queries.set(row.id,row);
   const claims = await Promise.all([claimPendingQuery(db,"dev"),claimPendingQuery(db,"dev")]);
   assert.equal(claims.filter(x=>x.query).length,1);

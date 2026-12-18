@@ -167,7 +167,16 @@ def editor(app):
 
 if __name__ == "__main__":
     try:
-        sys.exit(diagnose(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))))
+        from cloud_link import managed
+        path = Path(sys.argv[1])
+        code = diagnose(json.loads(path.read_text(encoding="utf-8-sig")))
+        if managed(path):
+            from binding import cloud_status
+            status = cloud_status()
+            print(status, flush=True)
+            if "已绑定" not in status:
+                code = 1
+        sys.exit(code)
     except (OSError, ValueError, AttributeError, TypeError):
         sys.exit("配置文件不可用")
 

@@ -1,5 +1,5 @@
 import { auditSummary, ControlError, listControls, saveControl, pollControl, reportControl } from "./control.js";
-import { claimPendingQuery, completeQuery, handleMcpRpc } from "./remote_mcp.js";
+import { remotePolicy, ALLOWED_REMOTE_TOOLS, claimPendingQuery, completeQuery, handleMcpRpc } from "./remote_mcp.js";
 import { renderManagementHtml } from "./web_ui.js";
 
 const encoder = new TextEncoder();
@@ -389,6 +389,21 @@ async function deviceSelf(request, env, requestId, method) {
   return json(request, env, requestId, { ok: true, device });
 }
 
+async function policyRoute(request,env,requestId) {
+  const db=dbFor(env);
+  const mine=new URL(request.url).pathname==="/v1/devices/me/query-policy";
+  if (!mine) await requireAdmin(request,env);
+  const id=mine ? (await requireDevice(request,env)).id : new URL(request.url).searchParams.get("device");
+  if (!id || !await db.prepare("SELECT id FROM devices WHERE id=? AND revoked_at IS NULL").bind(id).first()) throw new HttpError(404,"unknown_device","设备未绑定");
+  if(request.method==="POST" && !mine){
+    const {tools}=await readJson(request);
+    if(!Array.isArray(tools)||tools.length>3||tools.some(t=>!ALLOWED_REMOTE_TOOLS.has(t)))throw new HttpError(400,"invalid_tools","仅支持三项只读功能");
+    await db.prepare("INSERT INTO wm_query_policy(device_id,tools) VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET tools=excluded.tools").bind(id,JSON.stringify([...new Set(tools)])).run();
+    await audit(db,"admin","owner","remote.tools_updated","device",id,{tools});
+  }
+  return json(request,env,requestId,{ok:true,device:id,tools:await remotePolicy(db,id)});
+}
+
 export async function handleRequest(request, env) {
   const requestId = crypto.randomUUID();
   try {
@@ -410,6 +425,7 @@ export async function handleRequest(request, env) {
         },
       });
     }
+    if ((path==="/v1/admin/query-policy" && ["GET","POST"].includes(method)) || (path==="/v1/devices/me/query-policy" && method==="GET")) return await policyRoute(request,env,requestId);
     if (method === "POST" && path === "/mcp") {
       await requireAdmin(request, env);
       const db = dbFor(env);

@@ -13,7 +13,18 @@ class Packaging(unittest.TestCase):
             root = Path(tmp) / "user space"
             source = Path(tmp) / "bundle"
             build(source)
+            from dispatch import payload as current
+            root.mkdir()
+            state = [root/"managed-cloud", root/"poll.json", root.parent/"wechat-memory-local.json",
+                     root.parent/"wechat-memory-local.json.cloud.json", root.parent/".wechat-memory"/"keys"/"device-token.dpapi",
+                     root.parent/".wechat-memory"/"dedup.sqlite", root.parent/"wechat-memory-local.json.audit.sqlite"]
+            for item in state:
+                item.parent.mkdir(parents=True, exist_ok=True)
+                item.write_bytes(b"synthetic-only")
             old = change(source, root)
+            self.assertEqual(current(root), old)
+            self.assertTrue((root / "dispatch.py").is_file())
+            self.assertTrue((old / "cloud_poll.py").is_file())
             import subprocess, sys
             subprocess.run([sys.executable, str(root / "memory.py"), "demo"], check=True, capture_output=True)
             self.assertTrue((old / "connect.py").is_file())
@@ -26,8 +37,13 @@ class Packaging(unittest.TestCase):
             data = json.loads(manifest.read_bytes())
             data["rules.py"] = sha256(payload.read_bytes()).hexdigest()
             manifest.write_text(json.dumps(data), encoding="utf8")
-            self.assertNotEqual(old, change(source, root))
+            new = change(source, root)
+            self.assertNotEqual(old, new)
+            self.assertEqual(current(root), new)
+            self.assertTrue(all(item.read_bytes() == b"synthetic-only" for item in state))
             self.assertEqual(old, change(source, root, True))
+            self.assertEqual(current(root), old)
+            self.assertTrue(all(item.read_bytes() == b"synthetic-only" for item in state))
 
     def test_packaged_gui_and_core_modules_isolated(self):
         import subprocess

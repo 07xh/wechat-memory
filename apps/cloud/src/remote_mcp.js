@@ -5,7 +5,7 @@
  */
 
 const PROTOCOL = "2025-03-26";
-const ALLOWED_REMOTE_TOOLS = new Set(["search_messages", "list_resources", "group_stats", "recent_messages"]);
+export const ALLOWED_REMOTE_TOOLS = new Set(["search_messages", "group_stats", "recent_messages"]);
 const MAX_QUERY_TTL_SECONDS = 120;
 const MAX_RESULT_BYTES = 16 * 1024;
 
@@ -37,7 +37,7 @@ export function mcpToolDefinitions() {
         required: ["device_id", "tool", "group_alias"],
         properties: {
           device_id: { type: "string" },
-          tool: { type: "string", enum: ["search_messages", "list_resources", "group_stats", "recent_messages"] },
+          tool: { type: "string", enum: ["search_messages", "group_stats", "recent_messages"] },
           group_alias: { type: "string", minLength: 1, maxLength: 64 },
           keyword: { type: "string", maxLength: 128 },
           hours: { type: "integer", minimum: 1, maximum: 168, default: 24 },
@@ -128,6 +128,7 @@ export async function handleMcpRpc(db, body, auditFn) {
       const dev = await db.prepare("SELECT id FROM devices WHERE id = ? AND revoked_at IS NULL").bind(deviceId).first();
       if (!dev) throw new Error("Device not found or revoked");
 
+      if (!(await remotePolicy(db,deviceId)).includes(args.tool)) throw new Error("该工具已关闭，请先在远程查询页开启");
       const ttl = args.ttl_seconds ?? (args.tool === "group_stats" ? MAX_QUERY_TTL_SECONDS : 45);
       if (!Number.isInteger(ttl) || ttl < 10 || ttl > MAX_QUERY_TTL_SECONDS) {
         throw new Error("Invalid ttl_seconds");
@@ -197,6 +198,7 @@ export async function claimPendingQuery(db, deviceId) {
     "SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 1"
   ).bind(deviceId, nowIso).first();
   if (!row) return { query: null };
+  if (!(await remotePolicy(db,deviceId)).includes(row.tool_name)){await db.prepare("UPDATE remote_queries SET status = 'cancelled' WHERE id=? AND status='pending'").bind(row.id).run();return {query:null}}
   const claim = await db.prepare(
     "UPDATE remote_queries SET status = 'claimed', claimed_at = ? WHERE id = ? AND status = 'pending' AND expires_at > ?"
   ).bind(nowIso, row.id, new Date().toISOString()).run();
@@ -213,7 +215,7 @@ export async function claimPendingQuery(db, deviceId) {
 
 export async function completeQuery(db, deviceId, queryId, body, auditFn) {
   const nowIso = new Date().toISOString();
-  const status = body.ok === false ? "failed" : "completed";
+  const pending=await db.prepare("SELECT tool_name FROM remote_queries WHERE device_id=? AND id=?").bind(deviceId,queryId).first(); if(!pending || !(await remotePolicy(db,deviceId)).includes(pending.tool_name))body={ok:false,errorCode:"disabled"}; const status = body.ok === false ? "failed" : "completed";
   const serialized = body.result !== undefined ? JSON.stringify(body.result) : null;
   if (serialized && new TextEncoder().encode(serialized).byteLength > MAX_RESULT_BYTES) {
     throw new Error("result_too_large");
@@ -225,4 +227,9 @@ export async function completeQuery(db, deviceId, queryId, body, auditFn) {
   const updated = (res?.meta?.changes ?? 0) === 1;
   await auditFn(db, "device", deviceId, "remote_query.completed", "query", queryId, { status, updated });
   return { ok: updated, status: updated ? status : "rejected" };
+}
+
+export async function remotePolicy(db,id) {
+  const row=await db.prepare("SELECT tools FROM wm_query_policy WHERE device_id=?").bind(id).first();
+  return row ? JSON.parse(row.tools) : ["group_stats"];
 }

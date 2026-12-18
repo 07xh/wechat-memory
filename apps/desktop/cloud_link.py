@@ -9,7 +9,7 @@ from remote_worker import _http_json, poll_once
 
 BASE = "https://wechat-cloud-dev.3267597860.workers.dev"
 RUNS = BASE + "/v1/devices/me/sync-runs"
-TOOLS = {"group_stats", "recent_messages", "search_messages", "list_resources"}
+TOOLS = {"group_stats", "recent_messages", "search_messages"}
 
 
 def settings(path):
@@ -24,8 +24,29 @@ def settings(path):
         return {}
 
 
-def token():
-    return os.environ.get("WECHAT_CLOUD_DEVICE_TOKEN", "").strip()
+DEFAULT_CFG = Path.home() / "wechat-memory-local.json"
+
+
+def managed(path):
+    root = Path(__file__).resolve().parents[3]
+    return (Path(path) == DEFAULT_CFG and not DEFAULT_CFG.is_symlink()
+            and (root / "managed-cloud").is_file()
+            and root == Path(os.environ.get("LOCALAPPDATA", "")) / "WeChatMemory")
+
+
+def token(path):
+    override = os.environ.get("WECHAT_CLOUD_DEVICE_TOKEN", "").strip()
+    if override or not managed(path):
+        return override
+    import base64
+    from dida_client import _unprotect_dpapi_b64
+    try:
+        key = Path.home() / ".wechat-memory" / "keys" / "device-token.dpapi"
+        if key.is_symlink():
+            return ""
+        return _unprotect_dpapi_b64(base64.b64encode(key.read_bytes()).decode())
+    except (OSError, ValueError):
+        return ""
 
 
 class SyncReport:
@@ -37,7 +58,7 @@ class SyncReport:
     def begin(self):
         if settings(self.path).get("reportSync") is not True:
             return
-        self.key = token()
+        self.key = token(self.path)
         self.state = "missing_token" if not self.key else "unavailable"
         if not self.key:
             return
@@ -87,13 +108,13 @@ def start_remote(path, notify):
     if settings(path).get("remoteQueries") is not True:
         return stop
     config = scope(path)
-    key = token()
+    key = token(path)
     if not config or not key:
         notify("远程查询未启动，请检查设备令牌、群授权和工具列表。")
         return stop
 
     def active():
-        return not stop.is_set() and scope(path) == config and key == token()
+        return not stop.is_set() and scope(path) == config and key == token(path)
 
     def consume():
         delay = 5
