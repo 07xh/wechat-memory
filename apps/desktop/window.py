@@ -11,9 +11,8 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from background import events_path
-import webbrowser
-from cloud_link import start_remote, managed, BASE as CLOUD_BASE
-from binding import cloud_status, dida_status, DEFAULT_CFG
+from cloud_link import start_remote, managed
+from binding import open_console, cloud_status, dida_status, DEFAULT_CFG
 from setup_ui import editor
 from reader_ui import open_reader
 
@@ -56,9 +55,8 @@ class Console:
         self.generation = 0
         bar = line()
         ttk.Label(bar, textvariable=self.binding).pack(side="left")
-        ttk.Button(
-            bar, text="云端管理", command=lambda: webbrowser.open(CLOUD_BASE + "/ui")
-        ).pack(side="right")
+        self.login_button = ttk.Button(bar, text="一键登录云端", command=self.login)
+        self.login_button.pack(side="right")
         ttk.Button(bar, text="刷新绑定", command=self.verify).pack(side="right", padx=5)
         ttk.Label(bar, textvariable=self.dida).pack(side="left", padx=14)
         self.receive_status()
@@ -129,9 +127,26 @@ class Console:
         ]:
             threading.Thread(target=probe, args=(kind, fn), daemon=True).start()
 
+    def login(self):
+        self.login_button.configure(state="disabled")
+        config = self.config
+
+        def launch():
+            try:
+                ok = open_console(config)
+            except Exception:
+                ok = False
+            self.responses.put((None, "login", ok))
+
+        threading.Thread(target=launch, daemon=True).start()
+
     def receive_status(self):
         while not self.responses.empty():
             gen, kind, result = self.responses.get()
+            if kind == "login":
+                self.login_button.configure(state="normal")
+                self.write("已打开云端管理页，请在浏览器确认登录状态。" if result else "登录未完成，请检查网络和本机管理员授权。")
+                continue
             if gen == self.generation:
                 getattr(self, kind).set(result)
         self.root.after(200, self.receive_status)

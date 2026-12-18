@@ -43,7 +43,7 @@ function json(request, env, requestId, payload, status = 200) {
 
 function assertOrigin(request, env) {
   const origin = request.headers.get("Origin");
-  if (!origin) return;
+  if (!origin || origin === new URL(request.url).origin) return;
   const allowed = String(env.CORS_ORIGINS || "").split(",").map((v) => v.trim()).filter(Boolean);
   if (!allowed.includes(origin)) {
     throw new HttpError(403, "origin_not_allowed", "This browser origin is not allowed.");
@@ -152,13 +152,102 @@ async function audit(db, actorType, actorId, action, targetType, targetId, detai
   ).run();
 }
 
+const CONSOLE_COOKIE = "__Host-wm_console";
+const REMEMBER_SECONDS = 30 * 86400;
+
+function consoleCookie(request) {
+  return (request.headers.get("Cookie") || "").split(";").map(s => s.trim())
+    .find(s => s.startsWith(CONSOLE_COOKIE + "="))?.slice(CONSOLE_COOKIE.length + 1);
+}
+
+function requireConsoleOrigin(request) {
+  const origin = request.headers.get("Origin");
+  if (request.headers.get("X-WM-UI") !== "1" ||
+      (origin || request.method !== "GET") && origin !== new URL(request.url).origin ||
+      !["same-origin", null].includes(request.headers.get("Sec-Fetch-Site"))) {
+    throw new HttpError(403, "invalid_origin", "请从控制台页面操作");
+  }
+}
+
+function consoleDigest(env, kind, secret) {
+  return sha256Hex(JSON.stringify(["wm-console-v1", kind, secret, env.ADMIN_API_TOKEN]));
+}
+
 async function requireAdmin(request, env) {
   if (!env.ADMIN_API_TOKEN) {
     throw new HttpError(503, "admin_not_configured", "The administrator credential is not configured.");
   }
-  if (!constantTimeEqual(bearer(request), env.ADMIN_API_TOKEN)) {
-    throw new HttpError(401, "unauthorized", "The administrator credential is invalid.");
+  if (request.headers.has("Authorization")) {
+    if (constantTimeEqual(bearer(request), env.ADMIN_API_TOKEN)) return;
+  } else {
+    const value = consoleCookie(request);
+    if (/^[A-Za-z0-9_-]{43}$/.test(value || "")) {
+      requireConsoleOrigin(request);
+      const digest = await consoleDigest(env, "session", value);
+      const row = await dbFor(env).prepare(
+        "SELECT 1 AS ok FROM wm_console_auth WHERE digest=? AND kind='session' AND expires>? " +
+        "AND (device_id IS NULL OR EXISTS(SELECT 1 FROM devices WHERE id=wm_console_auth.device_id AND revoked_at IS NULL))"
+      ).bind(digest, Date.now()).first();
+      if (row) return;
+    }
   }
+  throw new HttpError(401, "unauthorized", "The administrator credential is invalid.");
+}
+
+async function consoleAuth(request, env, requestId, action) {
+  if (request.method !== "POST") throw new HttpError(405, "method", "POST required");
+  const db = dbFor(env);
+  const reply = (secret, seconds) => {
+    const res = json(request, env, requestId, {ok:true});
+    res.headers.set("Set-Cookie", CONSOLE_COOKIE + "=" + secret +
+      "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + seconds);
+    return res;
+  };
+  if (action === "ticket") {
+    // Only a provisioned desktop with both credentials can issue a ticket.
+    bearer(request);
+    await requireAdmin(request, env);
+    const device = await requireDevice(new Request(request.url, {
+      headers:{Authorization:"Bearer " + (request.headers.get("X-WM-Device") || "")}
+    }), env);
+    const ticket = randomSecret();
+    await db.prepare("DELETE FROM wm_console_auth WHERE expires<=?").bind(Date.now()).run();
+    await db.prepare("INSERT INTO wm_console_auth VALUES(?, 'ticket', ?, ?)")
+      .bind(await consoleDigest(env, "ticket", ticket), device.id, Date.now()+60000).run();
+    return json(request, env, requestId, {ok:true,ticket});
+  }
+  requireConsoleOrigin(request);
+  const old = consoleCookie(request);
+  async function revoke() {
+    if (old) await db.prepare("DELETE FROM wm_console_auth WHERE digest=? AND kind='session'")
+      .bind(await consoleDigest(env, "session", old)).run();
+  }
+  if (action === "logout") {
+    await revoke();
+    return reply("", 0);
+  }
+  if (action !== "login" || !env.ADMIN_API_TOKEN) throw new HttpError(401,"unauthorized","登录不可用");
+  const body = await readJson(request);
+  let deviceId = null;
+  if (body.ticket !== undefined) {
+    if (typeof body.ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.ticket))
+      throw new HttpError(400,"invalid_ticket","登录码格式有误");
+    const row = await db.prepare(
+      "DELETE FROM wm_console_auth WHERE digest=? AND kind='ticket' AND expires>? " +
+      "AND device_id IN (SELECT id FROM devices WHERE revoked_at IS NULL) RETURNING device_id"
+    ).bind(await consoleDigest(env,"ticket",body.ticket), Date.now()).first();
+    if (!row) throw new HttpError(401,"expired_ticket","登录码已过期或已使用，请从工作台重新打开");
+    deviceId = row.device_id;
+  } else {
+    bearer(request);
+    await requireAdmin(request, env);
+  }
+  await revoke();
+  const secret = randomSecret();
+  await db.prepare("DELETE FROM wm_console_auth WHERE expires<=?").bind(Date.now()).run();
+  await db.prepare("INSERT INTO wm_console_auth VALUES(?, 'session', ?, ?)")
+    .bind(await consoleDigest(env,"session",secret),deviceId,Date.now()+REMEMBER_SECONDS*1000).run();
+  return reply(secret, REMEMBER_SECONDS);
 }
 
 async function requireMcpAuth(request, env) {
@@ -423,6 +512,10 @@ export async function handleRequest(request, env) {
     }
     const path = new URL(request.url).pathname;
     const method = request.method;
+    if (path.startsWith("/v1/console/")) {
+      return await consoleAuth(request, env, requestId, path.slice("/v1/console/".length));
+    }
+
 
     if (method === "GET" && (path === "/" || path === "/ui")) {
       return new Response(renderManagementHtml(), {
@@ -438,10 +531,15 @@ export async function handleRequest(request, env) {
       });
     }
     if ((path==="/v1/admin/query-policy" && ["GET","POST"].includes(method)) || (path==="/v1/devices/me/query-policy" && method==="GET")) return await policyRoute(request,env,requestId);
-    if (method === "POST" && path === "/mcp") {
-      await requireMcpAuth(request, env);
+    if (method === "POST" && (path === "/mcp" || path === "/v1/admin/console-query")) {
+      if (path === "/mcp") await requireMcpAuth(request, env);
+      else await requireAdmin(request, env);
       const db = dbFor(env);
       const body = await readJson(request);
+      if (path === "/v1/admin/console-query" && (body?.method !== "tools/call" ||
+          !["memory_submit_query", "memory_get_query_result"].includes(body?.params?.name))) {
+        throw new HttpError(403, "unsupported_action", "Unsupported console query");
+      }
       const res = await handleMcpRpc(db, body, audit);
       if (res.status === 204) {
         return new Response(null, { status: 204, headers: responseHeaders(request, env, requestId) });

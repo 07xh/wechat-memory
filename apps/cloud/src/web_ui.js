@@ -896,18 +896,18 @@ export function renderManagementHtml() {
         </div>
       </div>
       <div class="toolbar">
-        <div class="token-box">
-          <input id="token" class="input token-input" type="password" placeholder="管理员令牌（仅保存在当前会话）" aria-label="管理员令牌" autocomplete="off">
+        <span id="session-note" class="muted" hidden>记住登录 30 天</span><div class="token-box">
+          <input id="token" class="input token-input" type="password" placeholder="管理员令牌（手动登录）" aria-label="管理员令牌" autocomplete="off">
           <button class="icon-btn-inline" type="button" onclick="toggleTokenMask()" aria-label="显示或隐藏令牌" title="显示/隐藏令牌">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </div>
         <button class="btn" id="connect-btn" type="button" onclick="connect()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          <span>连接刷新</span>
+          <span>登录</span>
         </button>
         <button class="btn btn-secondary btn-sm" id="auto-btn" type="button" onclick="toggleAutoRefresh()" title="每 15 秒自动刷新">自动刷新：关</button>
-        <button class="btn btn-secondary btn-icon" type="button" onclick="logoutSession()" aria-label="退出当前会话" title="清除当前会话令牌">
+        <button class="btn btn-secondary btn-icon" type="button" onclick="logoutSession()" aria-label="退出当前会话" title="退出此浏览器登录">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         </button>
         <button class="btn btn-secondary btn-icon" type="button" onclick="toggleTheme()" aria-label="切换深浅色主题" title="切换深浅色">
@@ -931,8 +931,8 @@ export function renderManagementHtml() {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           </div>
           <div>
-            <strong>请输入管理员令牌以连接控制面</strong>
-            <div class="muted" style="font-size:12px">令牌仅驻留当前页面内存中，刷新或关闭标签页自动清除。</div>
+            <strong>从本机工作台一键登录，或输入管理员令牌</strong>
+            <div class="muted" style="font-size:12px">此浏览器将记住登录 30 天。共用电脑请在使用后退出。</div>
           </div>
         </div>
         <button class="btn btn-secondary btn-sm" type="button" onclick="document.getElementById('token').focus()">输入令牌</button>
@@ -1185,21 +1185,15 @@ function toggleTokenMask() {
   el.type = el.type === 'password' ? 'text' : 'password';
 }
 
-let adminToken = '';
-
-function getToken() {
-  return adminToken || document.getElementById('token').value.trim();
+async function logoutSession() {
+  try {
+    await api('/v1/console/logout',{method:'POST',body:'{}'});
+    try { localStorage.setItem('wm_logout', String(Date.now())); } catch {}
+    location.replace('/ui');
+  } catch { toast('未能退出，请检查网络并重试','err'); }
 }
-
-function logoutSession() {
-  adminToken = '';
-  document.getElementById('token').value = '';
-  state.connected = false;
-  if (state.autoTimer) toggleAutoRefresh();
-  setConnStatus(false, '已退出当前会话');
-  document.getElementById('auth-banner').style.display = 'flex';
-  toast('已清除当前标签页的管理员会话', 'info');
-}
+window.addEventListener('storage', e=>{if(e.key==='wm_logout')location.replace('/ui')});
+window.addEventListener('pageshow', e=>{if(e.persisted)location.reload()});
 
 function switchView(name) {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
@@ -1262,17 +1256,16 @@ function deviceLabel(id) {
 }
 
 async function api(path, opts = {}) {
-  const tok = getToken();
-  if (!tok) throw new Error('请先输入管理员令牌');
   const res = await fetch(path, {
     ...opts,
     headers: {
-      'Authorization': 'Bearer ' + tok,
+      'X-WM-UI':'1',
       'Content-Type': 'application/json',
       ...(opts.headers || {}),
     },
   });
   const data = await res.json();
+  if (res.status===401 && state.connected) location.replace('/ui');
   if (!res.ok) throw new Error(data?.error?.message || ('HTTP ' + res.status));
   return data;
 }
@@ -1399,15 +1392,12 @@ document.getElementById('devices-body').addEventListener('click',e=>{
  if(d)confirmRevoke(id,d.name);
 });
 async function connect(silent = false) {
-  const input = document.getElementById('token');
-  const inputTok = input.value.trim();
-  if (inputTok) {
-    adminToken = inputTok;
-    input.value = '';
-  }
+  const inputTok = silent ? '' : document.getElementById('token').value.trim();
+  if(!silent) document.getElementById('token').value = '';
   const btn = document.getElementById('connect-btn');
   btn.disabled = true;
   try {
+    if(inputTok) await api('/v1/console/login',{method:'POST',headers:{Authorization:'Bearer '+inputTok},body:'{}'});
     const [devs, runs, audits] = await Promise.all([
       api('/v1/admin/devices'),
       api('/v1/admin/sync-runs'),
@@ -1417,6 +1407,9 @@ async function connect(silent = false) {
     state.runs = runs.syncRuns || [];
     state.audits = audits.events || [];
     state.connected = true;
+    document.querySelector('.token-box').style.display='none';
+    document.querySelector('#connect-btn span').textContent='刷新';
+    document.getElementById('session-note').hidden=false;
     document.getElementById('auth-banner').style.display = 'none';
     setConnStatus(true, '控制面已连接');
     document.getElementById('last-sync-time').textContent = '上次刷新：' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
@@ -1425,7 +1418,7 @@ async function connect(silent = false) {
     renderAudit();
     if (!silent) toast('数据已刷新', 'ok');
   } catch (err) {
-    setConnStatus(false, '连接失败');
+    setConnStatus(false, silent && !state.connected ? '尚未登录' : '连接失败');
     if (!silent) toast(err.message, 'err');
   } finally {
     btn.disabled = false;
@@ -1439,7 +1432,7 @@ function toggleAutoRefresh() {
     state.autoTimer = null;
     btn.textContent = '自动刷新：关';
   } else {
-    if (!getToken()) { toast('请先输入管理员令牌', 'err'); return; }
+    if (!state.connected) { toast('请先输入管理员令牌', 'err'); return; }
     state.autoTimer = setInterval(() => connect(true), 15000);
     btn.textContent = '自动刷新：15s';
     connect(true);
@@ -1527,7 +1520,7 @@ async function runRemoteQuery(ev) {
   try {
     const args = { device_id, tool, group_alias, hours };
     if (tool === 'search_messages') args.keyword = keyword;
-    const sub = await api('/mcp', {
+    const sub = await api('/v1/admin/console-query', {
       method: 'POST',
       body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: 'memory_submit_query', arguments: args } }),
     });
@@ -1539,7 +1532,7 @@ async function runRemoteQuery(ev) {
 
     for (let i = 0; i < 15; i++) {
       await new Promise(r => setTimeout(r, 2000));
-      const poll = await api('/mcp', {
+      const poll = await api('/v1/admin/console-query', {
         method: 'POST',
         body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: 'memory_get_query_result', arguments: { query_id: qid } } }),
       });
@@ -1576,6 +1569,18 @@ async function runRemoteQuery(ev) {
 document.getElementById('token').addEventListener('keydown', e => {
   if (e.key === 'Enter') connect();
 });
+
+async function restoreLogin(){
+  const ticket = new URLSearchParams(location.hash.slice(1)).get('ticket');
+  if(ticket!==null){
+    history.replaceState(null,'',location.pathname);
+    try{
+      await api('/v1/console/login',{method:'POST',body:JSON.stringify({ticket})});
+    }catch(e){toast(e.message,'err');return}
+  }
+  await connect(true);
+}
+restoreLogin();
 </script>
 </body>
 </html>`;
