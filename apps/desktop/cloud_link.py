@@ -28,6 +28,21 @@ def settings(path):
 DEFAULT_CFG = Path.home() / "wechat-memory-local.json"
 
 
+def poll_health(root, now):
+    """Read only the local heartbeat. Never render untrusted status text."""
+    try:
+        data = json.loads((root / "poll.json").read_bytes())
+        if not isinstance(data, dict) or type(data.get("ts")) is not int or not 0 <= now - data["ts"] <= 150:
+            return "心跳过期"
+        return {"idle": "已连接", "completed": "已连接", "starting": "启动中",
+                "offline": "断线，正在重试", "version_unavailable": "版本配置暂不可用",
+                "missing_token": "缺少配对信息", "unauthorized": "配对失效",
+                "paused": "已暂停", "failed": "查询失败", "rejected": "查询被拒绝",
+                "stopped": "已停止"}.get(data.get("status"), "状态未知")
+    except (OSError, ValueError, TypeError):
+        return "暂无有效心跳"
+
+
 def managed(path):
     root = Path(__file__).resolve().parents[3]
     return (Path(path) == DEFAULT_CFG and not DEFAULT_CFG.is_symlink()

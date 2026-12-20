@@ -27,7 +27,7 @@ from apple_ui import (
 )
 from background import events_path
 from binding import open_console, cloud_status, dida_status, DEFAULT_CFG
-from cloud_link import start_remote, managed
+from cloud_link import start_remote, managed, poll_health
 from reader_ui import open_reader
 from setup_ui import editor
 
@@ -706,6 +706,13 @@ class Console:
         self.root.after(120 if self.busy else 450, self.poll)
 
     def monitor(self):
+        if managed(self.config):
+            health = poll_health(Path(__file__).resolve().parents[3], int(datetime.now().timestamp()))
+            if health != getattr(self, "_poll_health", None):
+                self.write(f"独立后台 · {health}")
+                self._poll_health = health
+        else:
+            self._poll_health = None
         try:
             path = events_path(self.config)
             stamp = path.stat().st_mtime_ns
@@ -715,8 +722,10 @@ class Console:
                 for line in history:
                     e = json.loads(line)
                     when = datetime.fromtimestamp(e["ts"]).strftime("%m-%d %H:%M")
+                    counts = (f"  本轮候选 {e['candidates']}，待复核 {e['review']}"
+                              if "candidates" in e and "review" in e else "")
                     self.write(
-                        f"后台 {when}  {LABELS.get(e['status'], '未知')}  检查 {e.get('checked', 0)} 群，失败 {e.get('failed', 0)} 群"
+                        f"后台 {when}  {LABELS.get(e['status'], '未知')}  检查 {e.get('checked', 0)} 群，失败 {e.get('failed', 0)} 群{counts}"
                     )
                 self.marker = stamp
         except (OSError, ValueError, KeyError, TypeError, OverflowError):

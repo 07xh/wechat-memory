@@ -24,7 +24,7 @@ def validate_page(page, chat, offset, limit, *, allow_empty=False, capacity=None
     # Oversized windows must be split before requesting a continuation.
     if capacity is not None and total is not None and total > capacity:
         raise WindowFull("消息量超过窗口容量")
-    if allow_empty and not end and "has_more" not in page:
+    if allow_empty and not end and "has_more" not in page and page.get("next_offset") is None:
         more = False
     following = page.get("next_offset")
     if type(more) is not bool or (more and (
@@ -43,6 +43,11 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
     total = None
     for _ in range(max_pages):
         page = fetch(chat, offset, start, end)
+        # Offsets count raw rows. Never jump over an empty intermediate page.
+        if (isinstance(page, dict) and page.get("chat_id") == chat
+                and page.get("offset", offset) == offset and page.get("messages") == []
+                and page.get("has_more") is True and not page.get("truncated")):
+            page = fetch(chat, offset, start, end)
         rows, following, count = validate_page(
             page, chat, offset, 300, allow_empty=True, capacity=max_pages * 300)
         if offset and count != total:

@@ -92,6 +92,7 @@ def _run(path, now, runner, status, cloud):
             return {"groups": history}, 0
         jobs = {}
         outcomes = []
+        candidates = review = 0
         for i, row in enumerate(previous):
             if row and row[0] > now:
                 raise ValueError("clock moved backwards")
@@ -144,6 +145,9 @@ def _run(path, now, runner, status, cloud):
                            (keys[i], end if ok else last, now, label,
                             result.get("candidates") if ok else None, result.get("review") if ok else None))
                 db.execute("INSERT OR REPLACE INTO slot_options VALUES (?,?)", (keys[i], voice))
+                if ok:
+                    candidates += result.get("candidates", 0)
+                    review += result.get("review", 0)
                 summary = {"lastAttempt": result["status"], "reviewReasons": result.get("reviewReasons", {})}
                 db.execute("INSERT OR REPLACE INTO outcomes VALUES (?,?)", (keys[i], json.dumps(summary)))
                 if names[i] in named:
@@ -155,7 +159,8 @@ def _run(path, now, runner, status, cloud):
         skipped = len(keys) - len(outcomes)
         label = ("failed" if failed == len(keys) else "partial" if failed else
                  "catching_up" if "catching_up" in outcomes else "cached" if not outcomes else "ok")
-        return {"status": label, "checked": len(outcomes), "failed": failed, "skipped": skipped}, (
+        return {"status": label, "checked": len(outcomes), "failed": failed, "skipped": skipped,
+                "candidates": candidates, "review": review}, (
             1 if label == "failed" else 2 if failed else 0)
 
 

@@ -45,7 +45,7 @@ if ($PSCmdlet.ShouldProcess($name,'Install read-only audit for current user')) {
     $login = New-ScheduledTaskTrigger -AtLogOn -User $user.Name
     $login.Delay = 'PT45S'
     $job = New-ScheduledTaskAction -Execute $exe -Argument $arguments -WorkingDirectory $work
-    $options = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 14)
+    $options = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 14) -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 2)
     $principal = New-ScheduledTaskPrincipal -UserId $user.Name -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $name -Action $job -Trigger @($daily,$login) -Settings $options -Principal $principal -Force
 }

@@ -62,7 +62,17 @@ def _poll(root, config, last_tick):
             except OSError:
                 pass  # A locked status file must not stop remote polling.
 
-    while payload(root) == folder:
+    idle_ticks = 0
+    failures = 0
+    while True:
+        try:
+            if payload(root) != folder:
+                return
+        except (OSError, ValueError, IndexError, TypeError, KeyError):
+            # During a release switch never use a stale configuration for work.
+            heartbeat("version_unavailable")
+            time.sleep(5)
+            continue
         if last is None:
             heartbeat("starting")
         last_tick[0] = time.monotonic()
@@ -89,7 +99,11 @@ def _poll(root, config, last_tick):
             state = "unauthorized" if exc.code in (401, 403) else "offline"
         except Exception:
             state = "offline"
-        delay = (60 if state in ("unauthorized", "missing_token", "paused")
+        idle_ticks = min(10, idle_ticks + 1) if state == "idle" else 0
+        failures = failures + 1 if state == "offline" else 0
+        delay = (min(30, 2 ** min(failures, 5)) if failures else
+                 10 if idle_ticks >= 10 else
+                 60 if state in ("unauthorized", "missing_token", "paused")
                  else min(30, cloud_link.poll_delay(state, delay)))
         heartbeat(state)
         time.sleep(delay)
