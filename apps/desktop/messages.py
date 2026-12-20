@@ -24,7 +24,7 @@ def discover(client, query=""):
     return list(groups.items())[:100]
 
 
-def timeline(client, chat, start, end, offset):
+def timeline(client, chat, start, end, offset, *, keyword=None):
     if chat not in client.allowed:
         raise PermissionError
     if type(offset) is not int or offset < 0 or not 0 <= start <= end:
@@ -37,11 +37,26 @@ def timeline(client, chat, start, end, offset):
     rows = page["messages"]
     if not isinstance(rows, list) or len(rows) > 30:
         raise ValueError
+    if page.get("truncated") is True:
+        raise ValueError("上游消息页被截断")
+    total = page.get("total_matched", -1)
+    if type(total) is not int or (total != -1 and (
+            total < offset + len(rows) or page.get("has_more") is not (total > offset + len(rows)))):
+        raise ValueError("分页总数不一致")
     out = []
     for row in rows:
         ts = row["timestamp"]
         if type(ts) is not int or not start <= ts <= end:
             raise ValueError
+        if keyword is not None:
+            text = row["text"]
+            if keyword.casefold() in text.casefold():
+                out.append(dict(ts=ts, type=str(row.get("type", ""))[:30],
+                                sender=redact_message(str(row.get("sender") or "未知"), 60),
+                                text=redact_message(text, 200)))
+            else:
+                out.append(None)
+            continue
         item = {"时间":datetime.fromtimestamp(ts).strftime("%m-%d %H:%M:%S"),
                 "发送人":redact_message(str(row.get("sender") or "未知"), 60),
                 "类型":str(row.get("type","unknown"))[:32],
@@ -50,10 +65,10 @@ def timeline(client, chat, start, end, offset):
         if quote:
             item["引用"] = redact_message(quote.get("text",""), 200)
         out.append(item)
-    more = page.get("has_more", False)
+    more = page.get("has_more")
     if type(more) is not bool or (more and (not rows or page.get("next_offset") != offset+len(rows))):
         raise ValueError
-    return {"截止时间戳":end, "更早偏移":offset+len(rows) if more else None, "消息":out}
+    return {"total":total, "截止时间戳":end, "更早偏移":offset+len(rows) if more else None, "消息":out}
 
 
 TYPES = {"全部":"", "文字":"text", "图片":"image", "语音":"voice", "视频":"video",

@@ -116,6 +116,9 @@ def scope(path):
 
 def start_remote(path, notify):
     stop = threading.Event()
+    if managed(path):
+        notify("远程查询由独立后台任务负责，请通过 Background-Status.cmd 核对状态。")
+        return stop
     if settings(path).get("remoteQueries") is not True:
         return stop
     config = scope(path)

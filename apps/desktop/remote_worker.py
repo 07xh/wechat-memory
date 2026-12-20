@@ -21,7 +21,7 @@ import urllib.request
 from connect import start
 from group_queries import stats
 from local_client import LocalClient, ProviderError
-from messages import browse, timeline
+from messages import timeline
 
 MAX_RESULT_BYTES = 7 * 1024
 ALLOWED_TOOLS = frozenset({"group_stats", "recent_messages", "search_messages"})
@@ -80,6 +80,48 @@ def _trim_result(result: dict) -> dict:
     return {"truncated": True}
 
 
+def message_page(client, chat, alias, hours, now, cursor, keyword):
+    # Keep the provider page intact. Its rows may be chronological within
+    # a newest-first page, so advancing offset by returned count loses rows.
+    end, offset, skip, expected = now, 0, 0, -1
+    if cursor is not None:
+        if not isinstance(cursor, str) or not re.fullmatch(
+                r"[0-9]{1,12}\.[0-9]{1,10}\.[0-9]{1,2}\.(-1|[0-9]{1,10})", cursor):
+            raise ValueError("invalid_cursor")
+        end, offset, skip, expected = map(int, cursor.split("."))
+        if not now - 86400 <= end <= now or skip >= 30:
+            raise ValueError("expired_cursor")
+    items = []
+    for _ in range(8):
+        page = timeline(client, chat, end - hours * 3600, end, offset, keyword=keyword)
+        rows, following, total = page["消息"], page["更早偏移"], page["total"]
+        if (expected != -1 and expected != total) or (skip and skip >= len(rows)):
+            raise ValueError("window_changed")
+        expected = total
+        for i in range(skip, len(rows)):
+            item = rows[i]
+            if item is None:
+                continue
+            items.append(item)
+            if len(items) > 15 or len(json.dumps(items, ensure_ascii=False).encode()) > MAX_RESULT_BYTES - 512:
+                items.pop()
+                if not items:
+                    raise ValueError("item_too_large")
+                following_cursor = f"{end}.{offset}.{i}.{total}"
+                break
+        else:
+            following_cursor = None if following is None else f"{end}.{following}.0.{total}"
+            if following is not None and not items:
+                offset, skip = following, 0
+                continue
+        break
+    result = dict(group=alias, count=len(items), items=items, next_cursor=following_cursor,
+                  has_more=following_cursor is not None, window_end=end)
+    if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_RESULT_BYTES:
+        raise ValueError("page_too_large")
+    return result
+
+
 def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -> dict:
     """Execute one bounded read-only query against locally authorized groups only."""
     if not isinstance(config, dict) or not isinstance(query, dict):
@@ -116,15 +158,11 @@ def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -
             summary = stats(client, chat_id, begin, end)
             summary.pop("活跃发送人参考", None)
             return _trim_result(summary)
-        if tool == "recent_messages":
-            tl = timeline(client, chat_id, begin, end, 0)
-            return _trim_result({"group": alias, "count": len(tl["消息"]), "items": tl["消息"][-15:]})
-        if tool == "search_messages":
-            if not keyword:
+        if tool in ("recent_messages", "search_messages"):
+            if tool == "search_messages" and not keyword:
                 raise ValueError("keyword_required")
-            rows, _ = browse(client, chat_id, begin, end, query=keyword)
-            items = [{"ts": ts, "type": kind, "sender": sender, "text": text[:200]} for ts, _, kind, sender, text in rows[:15]]
-            return _trim_result({"group": alias, "count": len(rows), "items": items})
+            return message_page(client, chat_id, alias, hours, end, params.get("cursor"),
+                                keyword if tool == "search_messages" else None)
         raise ValueError("unsupported_tool")
 
 

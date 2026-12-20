@@ -102,6 +102,9 @@ def _run(path, now, runner, status, cloud):
             last = row[0] if row else now - 3 * DAY + 3600
             end = min(now, last + 6 * DAY)
             hours = min(168, (end - last + 3600 + 3599) // 3600)
+            # Recheck delayed desktop deliveries once after an overnight gap.
+            if row and row[2] == "ok" and end == now and now - last >= 6 * 3600 and not voice:
+                hours = max(hours, 24)
             jobs.setdefault((end, hours), []).append(i)
         names = list(groups)
         sync_mode = str(config.get("syncMode") or "audit")

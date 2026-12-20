@@ -60,3 +60,8 @@ class Scheduled(unittest.TestCase):
         self.assertNotIn("chatroom", str(result))
         self.assertEqual(self.check(DAY)[1],0)
         self.assertEqual(self.calls[-1][1],96)
+
+    def test_overnight_late_arrival(self):
+        self.check(16*3600)
+        self.check(DAY)
+        self.assertEqual(self.calls[-1][1], 24)

@@ -18,6 +18,8 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
         page = fetch(chat, offset, start, end)
         if page["chat_id"] != chat:
             raise PermissionError("群标识不匹配")
+        if page.get("offset", offset) != offset or page.get("truncated") is True:
+            raise ValueError("页偏移不符或响应被截断")
         rows = page["messages"]
         if not isinstance(rows, list) or len(rows) > 300:
             raise ValueError("分页异常")

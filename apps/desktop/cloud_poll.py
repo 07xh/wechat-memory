@@ -48,7 +48,23 @@ def _poll(root, config, last_tick):
     last = None
     stamp = 0
     sample = ProcessSample()
+
+    def heartbeat(state):
+        nonlocal stamp, last
+
+        now = int(time.time())
+        if state != last or now < stamp or now - stamp >= 60:
+            tmp = root / "poll.tmp"
+            try:
+                tmp.write_text(json.dumps({"ts": now, "status": state, "performance": sample.take()}), encoding="utf8")
+                tmp.replace(root / "poll.json")
+                stamp, last = now, state
+            except OSError:
+                pass  # A locked status file must not stop remote polling.
+
     while payload(root) == folder:
+        if last is None:
+            heartbeat("starting")
         last_tick[0] = time.monotonic()
         state = "paused"
         try:
@@ -73,16 +89,9 @@ def _poll(root, config, last_tick):
             state = "unauthorized" if exc.code in (401, 403) else "offline"
         except Exception:
             state = "offline"
-        delay = 60 if state in ("unauthorized", "missing_token") else min(30, cloud_link.poll_delay(state, delay))
-        now = int(time.time())
-        if state != last or now < stamp or now - stamp >= 60:
-            tmp = root / "poll.tmp"
-            try:
-                tmp.write_text(json.dumps({"ts": now, "status": state, "performance": sample.take()}), encoding="utf8")
-                tmp.replace(root / "poll.json")
-                stamp, last = now, state
-            except OSError:
-                pass  # A locked status file must not stop remote polling.
+        delay = (60 if state in ("unauthorized", "missing_token", "paused")
+                 else cloud_link.poll_delay(state, delay, idle=8))
+        heartbeat(state)
         time.sleep(delay)
 
 

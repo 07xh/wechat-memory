@@ -48,7 +48,7 @@ export function mcpToolDefinitions() {
     },
     {
       name: "memory_submit_query",
-      description: "Submit a bounded read-only query to an online authorized device. Does not touch sync cursors or tasks.",
+      description: "Read one page. Repeat with identical arguments and cursor=result.next_cursor until null, even on empty pages. Restart if the window changes.",
       annotations: { readOnlyHint: true, destructiveHint: false },
       inputSchema: {
         type: "object",
@@ -58,6 +58,7 @@ export function mcpToolDefinitions() {
           tool: { type: "string", enum: ["search_messages", "group_stats", "recent_messages"] },
           group_alias: { type: "string", minLength: 1, maxLength: 64, description: "Authorized group alias (e.g. g1, g2). Call memory_list_groups first to map a group name to its alias." },
           keyword: { type: "string", maxLength: 128 },
+          cursor: { type: "string", maxLength: 64, description: "Continuation from previous result" },
           hours: { type: "integer", minimum: 1, maximum: 168, default: 24 },
           ttl_seconds: { type: "integer", minimum: 10, maximum: MAX_QUERY_TTL_SECONDS, description: "Defaults to 120 seconds for group_stats and 45 for other tools." },
         },
@@ -188,7 +189,12 @@ export async function handleMcpRpc(db, body, auditFn) {
       }
       const qid = "q_" + crypto.randomUUID().replace(/-/g, "");
       const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
+      if (args.cursor !== undefined && (args.tool === "group_stats" || typeof args.cursor !== "string" ||
+          !/^\d{1,12}\.\d{1,10}\.\d{1,2}\.(-1|\d{1,10})$/.test(args.cursor))) {
+        throw new Error("Invalid cursor");
+      }
       const params = {
+        ...(args.cursor === undefined ? {} : {cursor: args.cursor}),
         group_alias: groupAlias,
         keyword: args.tool === "search_messages" ? args.keyword.trim() : "",
         hours: Math.min(168, Math.max(1, Number(args.hours || 24))),
