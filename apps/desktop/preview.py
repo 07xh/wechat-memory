@@ -6,7 +6,7 @@ class WindowFull(ValueError):
     """The provider requires a smaller time range."""
 
 
-def validate_page(page, chat, offset, limit, *, allow_empty=False):
+def validate_page(page, chat, offset, limit, *, allow_empty=False, capacity=None):
     """Check provider metadata before a caller consumes rows or advances."""
     if page["chat_id"] != chat:
         raise PermissionError("群标识不匹配")
@@ -21,6 +21,9 @@ def validate_page(page, chat, offset, limit, *, allow_empty=False):
     more = page.get("has_more")
     if total is not None and (type(total) is not int or total < end or more is not (end < total)):
         raise ValueError("分页总数不一致")
+    # Oversized windows must be split before requesting a continuation.
+    if capacity is not None and total is not None and total > capacity:
+        raise WindowFull("消息量超过窗口容量")
     if allow_empty and not end and "has_more" not in page:
         more = False
     following = page.get("next_offset")
@@ -40,11 +43,10 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
     total = None
     for _ in range(max_pages):
         page = fetch(chat, offset, start, end)
-        rows, following, count = validate_page(page, chat, offset, 300, allow_empty=True)
+        rows, following, count = validate_page(
+            page, chat, offset, 300, allow_empty=True, capacity=max_pages * 300)
         if offset and count != total:
             raise ValueError("消息总数变化或分页不完整")
-        if count is not None and count > max_pages * 300:
-            raise WindowFull("消息量超过窗口容量")
         total = count
         for row in rows:
             ts, ident = row["timestamp"], row["local_id"]

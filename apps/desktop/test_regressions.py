@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from connect import sanitized_env
 from dedup_store import DedupStore, stable_source_key, stable_task_key
 from dida_client import match_candidate, sync_candidates
-from remote_worker import MAX_RESULT_BYTES, _trim_result, poll_once, validate_cloud_url
+from remote_worker import MAX_RESULT_BYTES, message_page, poll_once, validate_cloud_url
 from scheduled import run
 
 
@@ -45,10 +45,24 @@ class SyncRegressionTests(unittest.TestCase):
             self.assertEqual(calls, [["a", "b"], ["b"]])
 
     def test_multibyte_result_fits_response(self):
-        result = _trim_result({"items": ["测试" * 300] * 12})
-        self.assertTrue(result["truncated"])
-        self.assertTrue(result["items"])
-        self.assertLessEqual(len(json.dumps(result, ensure_ascii=False).encode()), MAX_RESULT_BYTES)
+        items = [str(i) + "测试" * 300 for i in range(12)]
+        page = {"消息": items, "更早偏移": None, "total": len(items)}
+        cursor = None
+        collected = []
+        with patch("remote_worker.timeline", return_value=page):
+            for i in range(len(items)):
+                result = message_page(None, "demo", "g1", 24, 1800000000, cursor, None)
+                self.assertTrue(result["items"])
+                self.assertLessEqual(len(json.dumps(result, ensure_ascii=False).encode()), MAX_RESULT_BYTES)
+                collected.extend(result["items"])
+                cursor = result["next_cursor"]
+                if i == 0:
+                    self.assertTrue(result["has_more"])
+                    self.assertIsNotNone(cursor)
+                if cursor is None:
+                    break
+        self.assertIsNone(cursor)
+        self.assertEqual(collected, items)
 
     def test_sanitized_env_strips_sensitive_tokens(self):
         cleaned = sanitized_env({
