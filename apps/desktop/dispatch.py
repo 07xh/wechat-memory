@@ -29,6 +29,13 @@ def main(root, mode, config):
         if not script.is_file():
             time.sleep(60)
             continue
+        # New releases run in the task process. Stopping the job cannot orphan a reader loop.
+        if (folder / "cloud_job.ps1").is_file():
+            sys.path.insert(0, str(folder))
+            from cloud_poll import run
+            run(root, config)
+            # Let Task Scheduler restart using the new dispatcher after a version switch.
+            return 4
         # The child exits when current.json changes, including during rollback.
         result = subprocess.run(
             [sys.executable, "-I", "-X", "utf8", str(script), str(root), str(config)],

@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import threading
+import urllib.error
 from uuid import UUID
 
 from remote_worker import ALLOWED_TOOLS, _http_json, poll_once, poll_delay
@@ -79,7 +80,13 @@ class SyncReport:
         if outcome in ("partial", "failed", "error"):
             body = {"status": "failed", "errorCode": "local_" + outcome}
         try:
-            response = _http_json(self.url, self.key, body, timeout=4, method="PATCH")
+            try:
+                response = _http_json(self.url, self.key, body, timeout=4, method="PATCH")
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (400, 422) or "groups" not in body:
+                    raise
+                # Older control planes only accept aggregate status.
+                response = _http_json(self.url, self.key, {"status": body["status"]}, timeout=4, method="PATCH")
             if response.get("ok") is True:
                 self.state = "reported"
         except Exception:

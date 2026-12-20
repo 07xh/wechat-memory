@@ -94,17 +94,41 @@ def change(source, root, rollback=False):
     return target / "payload"
 
 
+def cloud_job(root, folder, action):
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-File", str(folder / "cloud_job.ps1"),
+                    "-Action", action, "-Pythonw", str(pythonw)], check=True, cwd=root)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install", "rollback"])
+    parser.add_argument("action", choices=["install", "rollback", "repair", "status", "stop"])
     args = parser.parse_args()
     if sys.version_info < (3, 12):
         sys.exit("请安装 Python 3.12 或更高版本")
     root = Path(os.environ["LOCALAPPDATA"]) / "WeChatMemory"
     try:
-        current = change(Path(__file__).resolve().parent, root, args.action == "rollback")
+        source = Path(__file__).resolve().parent
+        if args.action in ("status", "stop"):
+            check(source)
+            cloud_job(root, source / "payload", args.action.title())
+            sys.exit(0)
+        if args.action == "repair":
+            check(source)
+            sys.path.insert(0, str(source / "payload"))
+            from cloud_link import scope, DEFAULT_CFG
+            if not scope(DEFAULT_CFG):
+                sys.exit("远程查询未启用或授权群配置不匹配，未更改设置。")
+            if not (Path.home() / ".wechat-memory/keys/device-token.dpapi").is_file():
+                sys.exit("缺少本机设备绑定，请先完成配对。")
+        current = change(source, root, args.action == "rollback")
+        if args.action == "repair":
+            print("已安装版本，正在配置独立后台任务。")
+            cloud_job(root, current, "Install")
+            sys.exit(0)
         print("当前版本目录", current)
         print("启动入口", root / "memory.py")
         print("未变更任务或个人配置。已迁移到 dispatch.py 的后台任务自动跟随版本。")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        sys.exit("未切换版本：" + str(exc))
+        sys.exit("操作失败，请检查当前版本：" + str(exc))
