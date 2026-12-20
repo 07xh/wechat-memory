@@ -90,7 +90,7 @@ def _poll(root, config, last_tick):
         except Exception:
             state = "offline"
         delay = (60 if state in ("unauthorized", "missing_token", "paused")
-                 else cloud_link.poll_delay(state, delay, idle=8))
+                 else min(30, cloud_link.poll_delay(state, delay)))
         heartbeat(state)
         time.sleep(delay)
 

@@ -33,9 +33,13 @@ class QueryFakeDB {
             if (sql.includes("FROM remote_queries WHERE id = ?")) {
               return db.queries.get(values[0]) || null;
             }
-            if (sql.includes("FROM remote_queries WHERE device_id = ? AND status = 'pending'")) {
+            if (sql.includes("SELECT pending.*, expiry.stale")) {
               const [deviceId, nowIso] = values;
-              return [...db.queries.values()].find((q) => q.device_id === deviceId && q.status === "pending" && q.expires_at > nowIso) || null;
+              const rows = [...db.queries.values()].filter(q => q.device_id === deviceId);
+              const stale = rows.some(q => ["pending","claimed"].includes(q.status) && q.expires_at <= nowIso);
+              const pending = rows.filter(q => q.status === "pending" && q.expires_at > nowIso)
+                .sort((a,b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))[0];
+              return {...pending, stale};
             }
             return null;
           },
@@ -319,6 +323,7 @@ test("E2E: remote MCP -> Cloud Worker -> Python remote_worker.py -> demo_provide
     reader: [pyExe, "-u", fixturePath],
     groups: { g1: "demo@chatroom" },
     remoteTools: ["recent_messages"],
+    allowRemoteContent: true, // Synthetic fixture only.
   }), "utf8");
 
   try {

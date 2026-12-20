@@ -76,5 +76,5 @@ class Pages(unittest.TestCase):
                 patch.object(cloud_link,"poll_once",side_effect=[OSError(),{"status":"idle"}]), \
                 patch.object(cloud_poll.time,"sleep") as sleep:
             cloud_poll._poll(Path(d),Path("config"),[0])
-            self.assertEqual([c.args[0] for c in sleep.call_args_list],[12,8])
+            self.assertEqual([c.args[0] for c in sleep.call_args_list],[12,6])
             self.assertEqual(json.loads((Path(d)/"poll.json").read_text())["status"],"idle")
