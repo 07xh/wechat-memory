@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from dedup_store import DedupStore, stable_source_key, stable_task_key
+from dedup_store import DedupStore
 from sync_policy import match_candidate, format_due_iso
 from task_subject import normalize_task_subject
 
@@ -28,7 +28,6 @@ TZ = timezone(timedelta(hours=8))
 MAX_RESPONSE = 2_000_000
 
 SOURCE_TAG = "微信来源"
-CHANGE_TAG = "微信变更待确认"
 SOURCE_MARKER = "【校序微信消息ID:"
 TASK_KEY_MARKER = "【校序微信任务键:"
 MARKER_RE = re.compile(r"【校序微信(?:消息ID|任务键):([A-Za-z0-9_-]{8,64})】")
@@ -276,12 +275,6 @@ class DidaHttpClient:
         if due_date:
             payload["dueDate"] = due_date
         return self.call("create_task", {"task": payload})
-
-    def update_task_due(self, project_id: str, task_id: str, due_date: str, note: str = "") -> dict:
-        payload: dict = {"id": task_id, "projectId": project_id, "dueDate": due_date}
-        if note:
-            payload["content"] = note
-        return self.call("update_task", {"task": payload})
 
 
 def sync_candidates(

@@ -5,11 +5,11 @@ from pathlib import Path
 import threading
 from uuid import UUID
 
-from remote_worker import _http_json, poll_once
+from remote_worker import ALLOWED_TOOLS, _http_json, poll_once, poll_delay
 
 BASE = "https://wechat-cloud-dev.3267597860.workers.dev"
 RUNS = BASE + "/v1/devices/me/sync-runs"
-TOOLS = {"group_stats", "recent_messages", "search_messages"}
+TOOLS = ALLOWED_TOOLS
 
 
 def settings(path):
@@ -127,10 +127,9 @@ def start_remote(path, notify):
             try:
                 result = poll_once(BASE, key, config, timeout=8, active=active)
                 status = result.get("status", "idle")
-                delay = 5
             except Exception:
                 status = "offline"
-                delay = min(120, delay * 2)
+            delay = poll_delay(status, delay, 5)
             if status != last and not stop.is_set():
                 notify("远程查询：" + status)
                 last = status

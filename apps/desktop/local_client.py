@@ -30,14 +30,33 @@ class LocalClient:
         self.sequence = 0
         self.lock = threading.Lock()
         self.closed = False
+        self._requests = queue.SimpleQueue()
+        self._io = threading.Thread(target=self._exchange, name="memory-stdio", daemon=True)
+        self._io.start()
+
+    def _exchange(self):
+        # One blocking pipe worker per session. The caller owns the deadline.
+        for item in iter(self._requests.get, None):
+            data, notify, replies = item
+            try:
+                self.proc.stdin.write(data)
+                self.proc.stdin.flush()
+                replies.put(True if notify else self.proc.stdout.readline(4_000_001))
+            except (OSError, ValueError):
+                replies.put(None)
+                return
+            finally:
+                del item, data, replies
 
     def close(self):
         if self.closed:
             return
         self.closed = True
+        self._requests.put(None)
         if self.proc.poll() is None:
             self.proc.kill()
         self.proc.wait(timeout=5)
+        self._io.join(timeout=1)
         self.proc.stdin.close()
         self.proc.stdout.close()
 
@@ -68,17 +87,8 @@ class LocalClient:
         msg = {"jsonrpc": "2.0", "method": method, "params": params}
         if not notify:
             msg["id"] = self.sequence
-        replies = queue.Queue()
-
-        def exchange():
-            try:
-                self.proc.stdin.write(json.dumps(msg).encode() + b"\n")
-                self.proc.stdin.flush()
-                replies.put(True if notify else self.proc.stdout.readline(4_000_001))
-            except (OSError, ValueError):
-                replies.put(None)
-
-        threading.Thread(target=exchange, daemon=True).start()
+        replies = queue.SimpleQueue()
+        self._requests.put((json.dumps(msg).encode() + b"\n", notify, replies))
         try:
             raw = replies.get(timeout=max(0, self.deadline - time.monotonic()))
             if notify and raw is True:

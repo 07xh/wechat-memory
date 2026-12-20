@@ -128,6 +128,17 @@ def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -
         raise ValueError("unsupported_tool")
 
 
+def poll_delay(status, previous, idle=6):
+    """Drain bursts promptly, then back off without extending the idle interval."""
+    if status in ("completed", "failed", "rejected"):
+        return 0.5
+    if status == "offline":
+        return min(90, max(6, previous * 2))
+    if status == "paused":
+        return 15
+    return min(idle, previous * 2)
+
+
 def poll_once(base_url: str, device_token: str, config: dict, *, now: int | None = None, timeout: int = 20, active=lambda: True) -> dict:
     base = validate_cloud_url(base_url)
     claimed = _http_json(f"{base}/v1/devices/me/queries/claim", device_token, {}, timeout=timeout)
@@ -211,12 +222,14 @@ def main():
     if args.once:
         print(json.dumps(poll_once(cloud_url, token, config), ensure_ascii=False))
         return
+    idle = delay = max(2, args.interval)
     while True:
         try:
-            poll_once(cloud_url, token, config)
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-            pass
-        time.sleep(max(2, args.interval))
+            status = poll_once(cloud_url, token, config).get("status", "idle")
+        except (OSError, ValueError):
+            status = "offline"
+        delay = poll_delay(status, delay, idle)
+        time.sleep(delay)
 
 
 if __name__ == "__main__":

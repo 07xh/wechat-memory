@@ -35,10 +35,9 @@ def run(root, config):
                     ),
                 )
                 state = result.get("status", "idle")
-            delay = 6
         except Exception:
             state = "offline"
-            delay = min(90, delay * 2)
+        delay = cloud_link.poll_delay(state, delay)
         now = int(time.time())
         if state != last or now - stamp >= 60:
             tmp = root / "poll.tmp"

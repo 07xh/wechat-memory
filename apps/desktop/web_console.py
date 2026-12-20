@@ -393,7 +393,8 @@ class StudioState:
 
     def snapshot(self, since=0):
         with self.lock:
-            delta = [item for item in self.logs if item["seq"] > since]
+            count = min(len(self.logs), max(0, self.log_seq - since))
+            delta = self.logs[-count:] if count else []
             return {
                 "configName": self.config.name,
                 "groups": list(self.groups),
@@ -936,11 +937,14 @@ function switchView(name) {
 
 async function api(path, body = null) {
   const res = await fetch(path, {
+    signal: body === null && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(6000) : undefined,
     method: body === null ? 'GET' : 'POST',
     headers: { 'X-WM-Token': TOK, 'Content-Type': 'application/json' },
     body: body === null ? undefined : JSON.stringify(body),
   });
-  return res.json();
+  const result = await res.json();
+  if (body !== null) wakePoll();
+  return result;
 }
 
 function renderLogs() {
@@ -957,9 +961,19 @@ function renderLogs() {
   if (nearBottom) box.scrollTop = box.scrollHeight;
 }
 
+let pollTimer, polling = false, pendingWake = false, idleDelay = 350;
+function wakePoll() {
+  idleDelay = 350;
+  if (polling) { pendingWake = true; return; }
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(poll, 0);
+}
+document.addEventListener('visibilitychange', wakePoll);
 async function poll() {
+  polling = true;
   try {
     const s = await api('/api/state?since=' + logSeq);
+    idleDelay = s.busy || s.logs.length ? 350 : Math.min(2500, idleDelay * 2);
     document.getElementById('sb-binding').textContent = s.binding;
     document.getElementById('sb-dida').textContent = s.dida;
     document.getElementById('sb-config').textContent = s.configName;
@@ -982,8 +996,10 @@ async function poll() {
       logSeq = s.logSeq;
       renderLogs();
     }
-  } catch {}
-  setTimeout(poll, 450);
+  } catch { idleDelay = Math.min(5000, idleDelay * 2); }
+  polling = false;
+  pollTimer = setTimeout(poll, pendingWake ? 0 : document.hidden ? 5000 : idleDelay);
+  pendingWake = false;
 }
 
 async function runCmd(cmd) {
@@ -1051,7 +1067,6 @@ function selectRow(idx) {
 
 document.getElementById('kw-input').addEventListener('keydown', e => { if (e.key === 'Enter') runCmd('search'); });
 document.getElementById('rd-kw').addEventListener('keydown', e => { if (e.key === 'Enter') readerRun('read'); });
-setInterval(() => api('/api/heartbeat', {}).catch(() => {}), 5000);
 window.addEventListener('pagehide', () => {
   try { navigator.sendBeacon('/api/close?tok=' + encodeURIComponent(TOK)); } catch {}
 });
@@ -1130,9 +1145,7 @@ def make_handler(studio, token):
                 return self._send(401, b'{"ok":false,"error":"unauthorized"}')
             studio.last_heartbeat = time.monotonic()
             data = self._read_json()
-            if self.path == "/api/heartbeat":
-                res = {"ok": True}
-            elif self.path == "/api/verify":
+            if self.path == "/api/verify":
                 studio.verify()
                 res = {"ok": True}
             elif self.path == "/api/login":
@@ -1182,18 +1195,17 @@ def launch_studio(config_path=None):
             )
             started = time.monotonic()
             connected = False
-            while not studio.stop_event.is_set():
-                time.sleep(0.5)
+            while not studio.stop_event.wait(1.0):
                 if studio.last_heartbeat > started + 0.5:
                     connected = True
-                if connected and (time.monotonic() - studio.last_heartbeat > 18.0):
+                if connected and (time.monotonic() - studio.last_heartbeat > 90.0):
                     break
                 if not connected and (time.monotonic() - started > 45.0):
                     break
         else:
             webbrowser.open(url)
-            while not studio.stop_event.is_set() and (time.monotonic() - studio.last_heartbeat < 30.0):
-                time.sleep(1.0)
+            while not studio.stop_event.is_set() and (time.monotonic() - studio.last_heartbeat < 90.0):
+                studio.stop_event.wait(1.0)
     finally:
         studio.close()
         server.shutdown()

@@ -267,8 +267,13 @@ async function requireDevice(request, env) {
     "SELECT id, name, created_at, last_seen_at, revoked_at FROM devices WHERE token_hash = ? AND revoked_at IS NULL LIMIT 1"
   ).bind(tokenHash).first();
   if (!device) throw new HttpError(401, "device_unauthorized", "The device credential is invalid or revoked.");
-  await db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?")
-    .bind(new Date().toISOString(), device.id).run();
+  // Check authorization on every request. The UI uses a 120s online window.
+  const now = Date.now();
+  const age = now - Date.parse(device.last_seen_at);
+  if (!Number.isFinite(age) || age < 0 || age >= 30000) {
+    await db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?")
+      .bind(new Date(now).toISOString(), device.id).run();
+  }
   return device;
 }
 

@@ -1825,6 +1825,13 @@ async function connect(silent = false) {
   }
 }
 
+function refreshVisibleConsole() {
+  if (state.autoTimer && !document.hidden && !document.getElementById('connect-btn').disabled) {
+    connect(true);
+  }
+}
+document.addEventListener('visibilitychange', refreshVisibleConsole);
+
 function toggleAutoRefresh() {
   const btn = document.getElementById('auto-btn');
   if (state.autoTimer) {
@@ -1833,7 +1840,7 @@ function toggleAutoRefresh() {
     btn.textContent = '自动刷新：关';
   } else {
     if (!state.connected) { toast('请先输入管理员令牌', 'err'); return; }
-    state.autoTimer = setInterval(() => connect(true), 15000);
+    state.autoTimer = setInterval(refreshVisibleConsole, 15000);
     btn.textContent = '自动刷新：15s';
     connect(true);
   }

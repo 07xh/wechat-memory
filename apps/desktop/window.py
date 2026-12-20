@@ -300,7 +300,6 @@ class Console:
         self._configure_log_tags()
 
         self.remote_stop = threading.Event()
-        self.receive_status()
         self.refresh()
         self.poll()
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -435,7 +434,6 @@ class Console:
                 continue
             if gen == self.generation:
                 getattr(self, kind).set(result)
-        self.root.after(200, self.receive_status)
 
     def close(self):
         if self.busy:
@@ -674,6 +672,7 @@ class Console:
             self.bus.put((1, cmd))
 
     def poll(self):
+        self.receive_status()
         while not self.bus.empty():
             event = self.bus.get()
             if isinstance(event, dict) and "following" in event:
@@ -687,7 +686,7 @@ class Console:
                 self.write("执行完成" if not code else f"{cmd} 未全部完成，退出码 {code}")
             else:
                 self.write(event)
-        self.root.after(120, self.poll)
+        self.root.after(120 if self.busy else 450, self.poll)
 
     def monitor(self):
         try:

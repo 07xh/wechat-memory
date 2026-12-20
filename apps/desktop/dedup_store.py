@@ -151,14 +151,6 @@ class DedupStore:
             if changed.rowcount:
                 db.execute("DELETE FROM compensation_queue WHERE source_key=?", (source_key,))
 
-    def release_claim(self, source_key: str) -> None:
-        """Release an uncommitted in_progress placeholder after a failed write attempt."""
-        with closing(self._connect()) as db, db:
-            db.execute(
-                "DELETE FROM synced_tasks WHERE source_key=? AND status='in_progress'",
-                (source_key,),
-            )
-
     def enqueue_review(
         self,
         source_key: str,

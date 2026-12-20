@@ -246,14 +246,19 @@ export async function handleMcpRpc(db, body, auditFn) {
 
 export async function claimPendingQuery(db, deviceId) {
   const nowIso = new Date().toISOString();
-  // Only expire unfinished requests belonging to this authenticated device.
-  await db.prepare(
-    "UPDATE remote_queries SET status = 'expired', params_json = '{}', result_json = NULL, error_code = CASE WHEN status = 'pending' THEN 'claim_timeout' ELSE 'execution_timeout' END WHERE device_id = ? AND status IN ('pending', 'claimed') AND expires_at <= ?"
-  ).bind(deviceId, nowIso).run();
+  // Avoid a write statement on every idle poll. Check both unfinished states
+  // so expiry still clears abandoned claimed queries when no work is queued.
   const row = await db.prepare(
-    "SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at ASC LIMIT 1"
-  ).bind(deviceId, nowIso).first();
-  if (!row) return { query: null };
+    "SELECT pending.*, expiry.stale FROM " +
+    "(SELECT EXISTS(SELECT 1 FROM remote_queries WHERE device_id=? AND status IN ('pending','claimed') AND expires_at<=?) AS stale) AS expiry " +
+    "LEFT JOIN (SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id=? AND status='pending' AND expires_at>? ORDER BY created_at, id LIMIT 1) AS pending ON 1=1"
+  ).bind(deviceId, nowIso, deviceId, nowIso).first();
+  if (row?.stale) {
+    await db.prepare(
+      "UPDATE remote_queries SET status = 'expired', params_json = '{}', result_json = NULL, error_code = CASE WHEN status = 'pending' THEN 'claim_timeout' ELSE 'execution_timeout' END WHERE device_id = ? AND status IN ('pending', 'claimed') AND expires_at <= ?"
+    ).bind(deviceId, nowIso).run();
+  }
+  if (!row?.id) return { query: null };
   if (!(await remotePolicy(db, deviceId)).includes(row.tool_name)) {
     await db.prepare(
       "UPDATE remote_queries SET status = 'cancelled', params_json = '{}', result_json = NULL WHERE id = ? AND status = 'pending'"
