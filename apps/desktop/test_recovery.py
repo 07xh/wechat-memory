@@ -71,7 +71,7 @@ class RecoveryTests(unittest.TestCase):
             root = Path(tmp)
             cloud_poll._poll(root, root/"demo", [0])
             delays = [c.args[0] for c in sleep.call_args_list]
-            self.assertEqual(delays[:3], [5, 2, 4])
+            self.assertEqual(delays[:3], [5, 12, 24])
             self.assertEqual(delays[-2:], [10, .5])
             stamp = json.loads((root/"poll.json").read_bytes())["ts"]
             self.assertEqual(poll_health(root, stamp), "已连接")
