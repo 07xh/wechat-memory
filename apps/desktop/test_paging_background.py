@@ -78,3 +78,18 @@ class Pages(unittest.TestCase):
             cloud_poll._poll(Path(d),Path("config"),[0])
             self.assertEqual([c.args[0] for c in sleep.call_args_list],[12,6])
             self.assertEqual(json.loads((Path(d)/"poll.json").read_text())["status"],"idle")
+
+    def test_shared_page_contract(self):
+        from preview import validate_page
+        page = dict(chat_id="g", messages=[{}], has_more=True, next_offset=1)
+        self.assertEqual(validate_page(page, "g", 0, 30)[1], 1)
+        for bad in (dict(next_offset=True), dict(offset=False), dict(total_matched=1),
+                    dict(truncated=True), dict(has_more=1)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_page(dict(page, **bad), "g", 0, 30)
+
+    def test_partial_task_lists_cannot_be_used_for_dedup(self):
+        from dida_client import DidaError, extract_complete_list
+        for key in ("has_more", "hasMore", "nextCursor", "next_cursor", "truncated"):
+            with self.subTest(key=key), self.assertRaises(DidaError):
+                extract_complete_list({"tasks": [], key: True})

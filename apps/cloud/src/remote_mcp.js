@@ -38,11 +38,11 @@ export function mcpToolDefinitions() {
     },
     {
       name: "memory_sync_overview",
-      description: "Get recent auto-sync runs, failure reasons, and client versions (no chat bodies).",
+      description: "Inspect recent sync runs and per-group names, status, candidates and review counts. Counts are not confirmed Dida writes. Null groups means no report.",
       annotations: ro,
       inputSchema: {
         type: "object",
-        properties: { limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } },
+        properties: { device_id: { type: "string", minLength: 1 }, limit: { type: "integer", minimum: 1, maximum: 50, default: 10 } },
         additionalProperties: false,
       },
     },
@@ -159,11 +159,28 @@ export async function handleMcpRpc(db, body, auditFn) {
       );
       data = deviceId ? { device_id: deviceId, groups: directory[deviceId] || [] } : { groups_by_device: directory };
     } else if (name === "memory_sync_overview") {
-      const limit = Math.min(50, Math.max(1, Number(args.limit || 10)));
+      const limit = args.limit === undefined ? 10 : args.limit;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("Invalid limit");
+      const device = args.device_id;
+      if (device !== undefined && (typeof device !== "string" || !device.trim())) throw new Error("Invalid device_id");
       const { results } = await db.prepare(
-        "SELECT id, device_id, status, started_at, finished_at, client_version, error_code FROM sync_runs ORDER BY started_at DESC LIMIT ?"
-      ).bind(limit).all();
-      data = { runs: results || [] };
+        "SELECT r.id,r.device_id,r.status,r.started_at,r.finished_at,r.client_version,r.error_code,n.names_json," +
+        "(SELECT details_json FROM audit_events WHERE target_id=r.id AND action='sync.finished' LIMIT 1) AS report " +
+        "FROM sync_runs r JOIN devices d ON d.id=r.device_id LEFT JOIN wm_group_names n ON n.device_id=r.device_id " +
+        "WHERE d.revoked_at IS NULL AND (? IS NULL OR r.device_id=?) ORDER BY r.started_at DESC LIMIT ?"
+      ).bind(device ?? null, device ?? null, limit).all();
+      data = { runs: (results || []).map(({ names_json, report, ...run }) => {
+        const names = new Map();
+        try {
+          for (const g of JSON.parse(names_json || "[]")) names.set(g.alias, g.name);
+        } catch {}
+        let groups = null;
+        try {
+          groups = JSON.parse(report).groups.map(({ alias, status, candidates, review }) =>
+            ({ alias, name: names.get(alias) ?? null, status, candidates, review }));
+        } catch {}
+        return { ...run, groups };
+      }) };
     } else if (name === "memory_submit_query") {
       if (!ALLOWED_REMOTE_TOOLS.has(args.tool)) {
         throw new Error("Unsupported remote query tool");

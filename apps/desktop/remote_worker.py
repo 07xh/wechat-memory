@@ -66,18 +66,8 @@ def _http_json(url: str, token: str, payload: dict | None = None, timeout: int =
         return json.loads(raw.decode("utf-8"))
 
 
-def _trim_result(result: dict) -> dict:
-    raw = json.dumps(result, ensure_ascii=False).encode("utf-8")
-    if len(raw) <= MAX_RESULT_BYTES:
-        return result
-    if "items" in result and isinstance(result["items"], list):
-        items = list(result["items"])
-        while items:
-            items.pop()
-            trimmed = dict(result, items=items, truncated=True)
-            if len(json.dumps(trimmed, ensure_ascii=False).encode()) <= MAX_RESULT_BYTES:
-                return trimmed
-    return {"truncated": True}
+def _json_size(value):
+    return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
 
 
 def message_page(client, chat, alias, hours, now, cursor, keyword):
@@ -92,6 +82,7 @@ def message_page(client, chat, alias, hours, now, cursor, keyword):
         if not now - 86400 <= end <= now or skip >= 30:
             raise ValueError("expired_cursor")
     items = []
+    used = 2  # JSON array brackets. Reserve space for metadata below.
     for _ in range(8):
         page = timeline(client, chat, end - hours * 3600, end, offset, keyword=keyword)
         rows, following, total = page["消息"], page["更早偏移"], page["total"]
@@ -102,13 +93,14 @@ def message_page(client, chat, alias, hours, now, cursor, keyword):
             item = rows[i]
             if item is None:
                 continue
-            items.append(item)
-            if len(items) > 15 or len(json.dumps(items, ensure_ascii=False).encode()) > MAX_RESULT_BYTES - 512:
-                items.pop()
+            size = _json_size(item) + (2 if items else 0)
+            if len(items) >= 15 or used + size > MAX_RESULT_BYTES - 512:
                 if not items:
                     raise ValueError("item_too_large")
                 following_cursor = f"{end}.{offset}.{i}.{total}"
                 break
+            items.append(item)
+            used += size
         else:
             following_cursor = None if following is None else f"{end}.{following}.0.{total}"
             if following is not None and not items:
@@ -117,7 +109,7 @@ def message_page(client, chat, alias, hours, now, cursor, keyword):
         break
     result = dict(group=alias, count=len(items), items=items, next_cursor=following_cursor,
                   has_more=following_cursor is not None, window_end=end)
-    if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_RESULT_BYTES:
+    if _json_size(result) > MAX_RESULT_BYTES:
         raise ValueError("page_too_large")
     return result
 
@@ -157,7 +149,7 @@ def execute_remote_query(config: dict, query: dict, *, now: int | None = None) -
         if tool == "group_stats":
             summary = stats(client, chat_id, begin, end)
             summary.pop("活跃发送人参考", None)
-            return _trim_result(summary)
+            return summary if _json_size(summary) <= MAX_RESULT_BYTES else {"truncated": True}
         if tool in ("recent_messages", "search_messages"):
             if tool == "search_messages" and not keyword:
                 raise ValueError("keyword_required")

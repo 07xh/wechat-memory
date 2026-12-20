@@ -10,7 +10,6 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
-import webbrowser
 
 from apple_ui import (
     FONT_FAMILY,
@@ -529,8 +528,7 @@ class Console:
             self.aliases = names
             self.group["values"] = group_names.display_names(self.config,data["groups"])
             self.group.current(0)
-            if not managed(self.config):
-                self.remote_stop = start_remote(self.config, self.bus.put)
+            self.remote_stop = start_remote(self.config, self.bus.put)
             self.write("已加载授权群。请仅使用本人维护的配置，配置可启动本机程序。")
         except Exception:
             self.write("未加载有效配置。可先运行演示，无需登录。")

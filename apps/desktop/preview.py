@@ -6,6 +6,30 @@ class WindowFull(ValueError):
     """The provider requires a smaller time range."""
 
 
+def validate_page(page, chat, offset, limit, *, allow_empty=False):
+    """Check provider metadata before a caller consumes rows or advances."""
+    if page["chat_id"] != chat:
+        raise PermissionError("群标识不匹配")
+    actual = page.get("offset", offset)
+    if type(actual) is not int or actual != offset or page.get("truncated") is True:
+        raise ValueError("页偏移不符或响应被截断")
+    rows = page["messages"]
+    if not isinstance(rows, list) or len(rows) > limit:
+        raise ValueError("分页异常")
+    end = offset + len(rows)
+    total = page.get("total_matched")
+    more = page.get("has_more")
+    if total is not None and (type(total) is not int or total < end or more is not (end < total)):
+        raise ValueError("分页总数不一致")
+    if allow_empty and not end and "has_more" not in page:
+        more = False
+    following = page.get("next_offset")
+    if type(more) is not bool or (more and (
+            not rows or type(following) is not int or following != end)):
+        raise ValueError("分页不连续")
+    return rows, end if more else None, total
+
+
 def read_pages(fetch, chat, allowed, start, end, max_pages=100):
     if not isinstance(allowed, (set, frozenset)) or not chat or chat not in allowed:
         raise PermissionError("未授权的群")
@@ -16,22 +40,12 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
     total = None
     for _ in range(max_pages):
         page = fetch(chat, offset, start, end)
-        if page["chat_id"] != chat:
-            raise PermissionError("群标识不匹配")
-        if page.get("offset", offset) != offset or page.get("truncated") is True:
-            raise ValueError("页偏移不符或响应被截断")
-        rows = page["messages"]
-        if not isinstance(rows, list) or len(rows) > 300:
-            raise ValueError("分页异常")
-        count = page.get("total_matched")
-        if count is not None or total is not None:
-            if (type(count) is not int or count < offset + len(rows)
-                    or (offset and count != total)
-                    or page.get("has_more") is not (offset + len(rows) < count)):
-                raise ValueError("消息总数变化或分页不完整")
-            if count > max_pages * 300:
-                raise WindowFull("消息量超过窗口容量")
-            total = count
+        rows, following, count = validate_page(page, chat, offset, 300, allow_empty=True)
+        if offset and count != total:
+            raise ValueError("消息总数变化或分页不完整")
+        if count is not None and count > max_pages * 300:
+            raise WindowFull("消息量超过窗口容量")
+        total = count
         for row in rows:
             ts, ident = row["timestamp"], row["local_id"]
             if type(ts) is not int or type(ident) is not int or not start <= ts <= end:
@@ -40,15 +54,11 @@ def read_pages(fetch, chat, allowed, start, end, max_pages=100):
             if key in seen and seen[key] != row:
                 raise ValueError("消息身份冲突，停止预览")
             seen[key] = row
-        if page.get("has_more") is False or ("has_more" not in page and not rows and not offset):
+        if following is None:
             if total is not None and len(seen) != total:
                 raise ValueError("分页有重叠，无法确认完整性")
             return [seen[k] for k in sorted(seen)]
-        if (page.get("has_more") is not True or not rows
-                or type(page.get("next_offset")) is not int
-                or page["next_offset"] != offset + len(rows)):
-            raise ValueError("分页不连续")
-        offset += len(rows)
+        offset = following
     raise WindowFull("超过预览页数上限")
 
 

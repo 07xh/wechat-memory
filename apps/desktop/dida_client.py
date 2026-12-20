@@ -133,11 +133,11 @@ def _extract_tool_data(result: dict):
     return data
 
 
-def _extract_list(data, keys=("tasks", "projects", "result", "items")):
+def extract_complete_list(data, keys=("tasks", "projects", "result", "items")):
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
-        if data.get("hasMore") or data.get("has_more") or data.get("nextCursor"):
+        if any(data.get(key) for key in ("hasMore", "has_more", "nextCursor", "next_cursor", "truncated")):
             raise DidaError("滴答任务列表分页未完整返回")
         for k in keys:
             if isinstance(data.get(k), list):
@@ -224,7 +224,7 @@ class DidaHttpClient:
 
     def list_projects(self) -> list[dict]:
         tool = "get_projects" if "get_projects" in self.tools else "list_projects"
-        return _extract_list(self.call(tool, {}))
+        return extract_complete_list(self.call(tool, {}))
 
     def load_tasks(self, project_ids: list[str], now: int | None = None) -> list[dict]:
         if not project_ids:
@@ -246,7 +246,7 @@ class DidaHttpClient:
                 True,
             ),
         ):
-            rows = _extract_list(self.call(tool, args))
+            rows = extract_complete_list(self.call(tool, args), ("tasks", "result", "items"))
             for t in rows:
                 ident = t.get("id") or t.get("taskId")
                 pid = t.get("projectId")
@@ -274,7 +274,14 @@ class DidaHttpClient:
         }
         if due_date:
             payload["dueDate"] = due_date
+            payload["reminders"] = ["TRIGGER:-PT30M"]
         return self.call("create_task", {"task": payload})
+
+    def update_task_due(self, project_id: str, task_id: str, due_date: str, note: str = "") -> dict:
+        payload: dict = {"id": task_id, "projectId": project_id, "dueDate": due_date}
+        if note:
+            payload["content"] = note
+        return self.call("update_task", {"task_id": task_id, "task": payload})
 
 
 def sync_candidates(

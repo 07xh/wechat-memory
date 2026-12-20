@@ -49,6 +49,7 @@ class TaskReader(LocalClient):
     required = {"filter_tasks", "list_completed_tasks_by_date"}
 
     def load(self, projects, now):
+        from dida_client import DidaError, extract_complete_list
         if not isinstance(projects, list) or not projects or not all(isinstance(p, str) and p.strip() for p in projects):
             raise ValueError("需要指定项目")
         end = datetime.fromtimestamp(now, TZ)
@@ -69,12 +70,10 @@ class TaskReader(LocalClient):
                 if len(blocks) != 1 or blocks[0]["type"] != "text":
                     raise ProviderError("任务返回格式不兼容")
                 data = json.loads(blocks[0]["text"])
-            if isinstance(data, dict):
-                if data.get("hasMore") or data.get("has_more") or data.get("nextCursor"):
-                    raise ProviderError("任务列表不完整")
-                data = next((data[k] for k in ("tasks", "result", "items") if isinstance(data.get(k), list)), None)
-            if not isinstance(data, list):
-                raise ProviderError("任务格式不兼容")
+            try:
+                data = extract_complete_list(data, ("tasks", "result", "items"))
+            except DidaError as exc:
+                raise ProviderError(str(exc)) from exc
             for task in data:
                 ident = task.get("id") or task.get("taskId")
                 if (not ident or not isinstance(task.get("title"), str)
