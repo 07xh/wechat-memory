@@ -176,6 +176,12 @@ export async function handleMcpRpc(db, body, auditFn) {
       if (!dev) throw new Error("Device not found or revoked");
 
       if (!(await remotePolicy(db,deviceId)).includes(args.tool)) throw new Error("该工具已关闭，请先在远程查询页开启");
+      if (args.hours !== undefined && (!Number.isInteger(args.hours) || args.hours < 1 || args.hours > 168)) {
+        throw new Error("Invalid hours");
+      }
+      if (args.tool === "search_messages" && (typeof args.keyword !== "string" || !args.keyword.trim() || args.keyword.length > 128)) {
+        throw new Error("Invalid keyword");
+      }
       const ttl = args.ttl_seconds ?? (args.tool === "group_stats" ? MAX_QUERY_TTL_SECONDS : 45);
       if (!Number.isInteger(ttl) || ttl < 10 || ttl > MAX_QUERY_TTL_SECONDS) {
         throw new Error("Invalid ttl_seconds");
@@ -184,7 +190,7 @@ export async function handleMcpRpc(db, body, auditFn) {
       const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
       const params = {
         group_alias: groupAlias,
-        keyword: typeof args.keyword === "string" ? args.keyword.slice(0, 128) : "",
+        keyword: args.tool === "search_messages" ? args.keyword.trim() : "",
         hours: Math.min(168, Math.max(1, Number(args.hours || 24))),
       };
       await db.prepare(
@@ -207,11 +213,15 @@ export async function handleMcpRpc(db, body, auditFn) {
           "UPDATE remote_queries SET status = 'expired', params_json = '{}', result_json = NULL WHERE id = ?"
         ).bind(qid).run();
       }
-      const parsedResult = status === "completed" && row.result_json ? JSON.parse(row.result_json) : null;
-      if (status === "completed" || status === "failed" || status === "cancelled") {
-        await db.prepare(
-          "UPDATE remote_queries SET params_json = '{}', result_json = NULL WHERE id = ?"
-        ).bind(qid).run();
+      let parsedResult = null;
+      if (status === "completed" && row.result_json) {
+        // Concurrent pollers must not both consume a single-use result.
+        const consumed = await db.prepare(
+          "UPDATE remote_queries SET params_json = '{}', result_json = NULL " +
+          "WHERE id = ? AND status = 'completed' AND result_json IS NOT NULL AND expires_at > ? " +
+          "AND EXISTS (SELECT 1 FROM devices WHERE devices.id = remote_queries.device_id AND revoked_at IS NULL)"
+        ).bind(qid, new Date().toISOString()).run();
+        if (consumed?.meta?.changes === 1) parsedResult = JSON.parse(row.result_json);
       }
       data = {
         query_id: row.id,

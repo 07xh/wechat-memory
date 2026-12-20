@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import importlib.util
-import json
+import shutil
+import subprocess
 from pathlib import Path
 import re
 import time
@@ -42,13 +43,17 @@ def transcribe_voice(client, chat: str, local_id: int) -> dict:
         raise PermissionError("必须明确授权群 ID")
     if "wechat_get_voice" not in client.tools:
         raise ProviderError("上游服务未提供离线语音转写工具 wechat_get_voice")
+    if type(local_id) is not int or local_id <= 0:
+        raise ValueError("语音消息编号无效")
     with client.lock:
         client.deadline = time.monotonic() + client.timeout
         data = decode(client._rpc("tools/call", {
             "name": "wechat_get_voice",
             "arguments": {"chat": chat, "local_id": int(local_id)},
         }))
-    text = str(data.get("text") or data.get("transcript") or "")
+    text = data.get("text") or data.get("transcript")
+    if data.get("ok", True) is not True or not isinstance(text, str) or not text.strip():
+        raise ProviderError("语音转写未取得有效文本")
     return {
         "ok": bool(data.get("ok", True)),
         "cached": bool(data.get("cached", False)),
@@ -62,6 +67,8 @@ def safe_zip_preview(zip_path: Path, max_entries: int = 100) -> dict:
     path = Path(zip_path).resolve(strict=True)
     if not path.is_file() or path.suffix.lower() != ".zip" or path.stat().st_size > 50 * 1024 * 1024:
         raise PermissionError("不支持或超过大小限制的 ZIP 文件")
+    if type(max_entries) is not int or not 1 <= max_entries <= 100:
+        raise ValueError("目录条数超限")
     entries = []
     with zipfile.ZipFile(path, "r") as zf:
         for info in zf.infolist()[:max_entries]:
@@ -72,7 +79,8 @@ def safe_zip_preview(zip_path: Path, max_entries: int = 100) -> dict:
                     name = name.encode("cp437").decode("gbk")
                 except (UnicodeEncodeError, UnicodeDecodeError):
                     pass
-            if ".." in Path(name).parts or name.startswith(("/", "\\")):
+            name = name.replace("\\", "/")
+            if ":" in name or ".." in Path(name).parts or name.startswith(("/", "\\")):
                 continue
             entries.append({
                 "name": redact_message(name, 160),
@@ -86,9 +94,10 @@ def safe_zip_preview(zip_path: Path, max_entries: int = 100) -> dict:
 
 def offline_ocr_available() -> str | None:
     """Return available local offline OCR engine name, or None if not installed."""
-    for mod, label in (("rapidocr_onnxruntime", "rapidocr"), ("pytesseract", "tesseract")):
-        if importlib.util.find_spec(mod) is not None:
-            return label
+    if importlib.util.find_spec("rapidocr_onnxruntime") is not None:
+        return "rapidocr"
+    if shutil.which("tesseract"):
+        return "tesseract"
     return None
 
 
@@ -105,10 +114,21 @@ def offline_ocr_image(image_path: Path) -> dict:
         lines = [item[1] for item in (result or []) if len(item) >= 2 and isinstance(item[1], str)]
         return {"ok": True, "engine": "rapidocr", "text": redact_message("\n".join(lines), 4000)}
     if engine == "tesseract":
-        import pytesseract
-        from PIL import Image
-        text = pytesseract.image_to_string(Image.open(path), lang="chi_sim+eng")
-        return {"ok": True, "engine": "tesseract", "text": redact_message(text, 4000)}
+        def local(*args):
+            try:
+                return subprocess.run([shutil.which("tesseract"), *args], check=True, timeout=30,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("utf-8")
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ValueError("本机 OCR 未完成") from exc
+        installed = set(local("--list-langs").splitlines())
+        languages = [name for name in ("chi_sim", "eng") if name in installed]
+        if not languages:
+            raise ValueError("未检测到中文或英文识别语言包")
+        text = local(str(path), "stdout", "-l", "+".join(languages))
+        return {"ok": bool(text.strip()), "engine": "tesseract", "languages": languages,
+                "hint": "" if "chi_sim" in languages else "缺少简体中文语言包，仅识别英文",
+                "text": redact_message(text, 4000)}
     return {
         "ok": False,
         "engine": None,

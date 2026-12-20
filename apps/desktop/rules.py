@@ -22,7 +22,7 @@ MAX_LINK_LEN = 512
 TASK_RULES = (
     ("exam", re.compile(r"考试|测验|考核|期中|期末|补考", re.I)),
     ("signup", re.compile(r"报名|登记|申请|预约|填报", re.I)),
-    ("activity", re.compile(r"签到|打卡|活动|讲座|会议|班会|年级大会|大会|例会|查寝|查宿|晚点名|宿舍检查|卫生检查|内务检查|竞赛|比赛", re.I)),
+    ("activity", re.compile(r"签到|打卡|活动|宣讲会|全体到场|全员参加|集体集合|查寝接龙|讲座|会议|班会|年级大会|大会|例会|查寝|查宿|晚点名|宿舍检查|卫生检查|内务检查|竞赛|比赛", re.I)),
     ("homework", re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|互评|作图|结课", re.I)),
 )
 
@@ -34,7 +34,7 @@ CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开�
 
 CORRECTION_ACTION = re.compile(r"更正|修正|纠正|以.{1,12}为准|原定.{0,12}(?:有误|错误)", re.I)
 
-RESCHEDULE_ACTION = re.compile(r"延期|推迟|延后|顺延|改期|改到|调整到|调整为|更改为|变更为|截止(?:时间|日期)?(?:改为|改到|调整为|调整到)|延长(?:至|到)|提前(?:至|到)", re.I)
+RESCHEDULE_ACTION = re.compile(r"延期|推迟|延后|顺延|改期|改到|改为|改成|调整到|调整为|更改为|变更为|截止(?:时间|日期)?(?:改为|改到|调整为|调整到)|延长(?:至|到)|提前(?:至|到)", re.I)
 
 LINK_URL = re.compile(
     r"https://[^\s<>\"'`\x5c\x7f\u2e80-\u9fff\ufe30-\ufe4f\uff00-\uffef]+", re.I)
@@ -413,7 +413,7 @@ def _event_action(text: str) -> str:
         text,
     ):
         return "create"
-    if CORRECTION_ACTION.search(text):
+    if CORRECTION_ACTION.search(text) or SUPPLEMENT_ACTION.search(text):
         return "correct"
     if RESCHEDULE_ACTION.search(text):
         return "reschedule"
@@ -448,7 +448,9 @@ def _non_actionable_personal_message(text: str, action: str = "create") -> bool:
 
 def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
     # Deterministic local rules only; all new text is read before this filter.
-    if not isinstance(text, str) or not text.strip() or IGNORE_TASK_WORDS.search(text):
+    if not isinstance(text, str) or not text.strip():
+        return None
+    if IGNORE_TASK_WORDS.search(text) and not re.search(r"另请|还需|仍需|尚未|未交|补交|重新提交", text):
         return None
     rules = rules if isinstance(rules, dict) else {}
     action = _event_action(text)
@@ -502,7 +504,12 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
     deadline = ({"precision": "unknown"} if practice_notice and "每周" in text
                 and not re.search(r"截止|截至|最迟|之前|以前|\d[点时：:]", text)
                 else due_date(text, sent_ts))
-    manual = (practice_notice and deadline["precision"] == "unknown") or short_update
+    # A reminder with competing deadlines or exceptions needs human interpretation.
+    dates = set(re.findall(r"(?:周|星期)[一二三四五六日天]|今天|明天|后天|\d{1,2}月\d{1,2}日", text))
+    clocks = set(re.findall(r"\d{1,2}[:：]\d{2}|[零一二两三四五六七八九十0-9]{1,3}点(?:半|\d{1,2}分)?", text))
+    ambiguous = (len(dates) > 1 or len(clocks) > 1 or len(re.findall(r"(?:上午|下午|晚上|中午|早上)", text)) > 1 or
+                 bool(re.search(r"暂定|待定|另行通知|以最终|暂缓|已收齐|除.{1,16}外|[？?]", text)))
+    manual = ambiguous or (practice_notice and deadline["precision"] == "unknown") or short_update
     return {
         "kind": kind,
         "action": action,
@@ -511,4 +518,3 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
         "links": extract_https_links(text),
         **({"manualReview": True} if manual else {}),
     }
-

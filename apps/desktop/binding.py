@@ -25,7 +25,10 @@ def cloud_status():
         if not data.get("ok") or not data.get("device"):
             raise ValueError
         scope = cloud_link.scope(DEFAULT_CFG) or {}
-        count = len(set(data["tools"]) & set(scope.get("remoteTools", [])))
+        effective = set(data["tools"]) & set(scope.get("remoteTools", []))
+        if scope.get("allowRemoteContent") is not True:
+            effective.intersection_update({"group_stats"})
+        count = len(effective)
         try:
             rec = json.loads((INSTALL_ROOT / "poll.json").read_bytes())
             online = 0 <= time.time() - rec["ts"] < 135 and rec["status"] in (

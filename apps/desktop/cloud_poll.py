@@ -10,6 +10,7 @@ if __name__ == "__main__":
 
 import cloud_link
 from dispatch import payload
+from background import ProcessSample
 
 
 def run(root, config):
@@ -17,6 +18,7 @@ def run(root, config):
     delay = 6
     last = None
     stamp = 0
+    sample = ProcessSample()
     while payload(root) == folder:
         state = "paused"
         try:
@@ -41,7 +43,7 @@ def run(root, config):
         now = int(time.time())
         if state != last or now - stamp >= 60:
             tmp = root / "poll.tmp"
-            tmp.write_text(json.dumps({"ts": now, "status": state}), encoding="utf8")
+            tmp.write_text(json.dumps({"ts": now, "status": state, "performance": sample.take()}), encoding="utf8")
             tmp.replace(root / "poll.json")
             stamp, last = now, state
         time.sleep(delay)

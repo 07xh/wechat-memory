@@ -59,6 +59,11 @@ def match_candidate(
                 # An interrupted POST may already have succeeded. Never replay blindly.
                 hits = [t for t in existing_tasks if source_key in t.get("markers", ())]
                 ts = int(time.time()) if now is None else int(now)
+                if len(hits) == 1 and (
+                        (seen_source.get("dida_task_id") and seen_source["dida_task_id"] != hits[0].get("id"))
+                        or (seen_source.get("dida_project_id") and seen_source["dida_project_id"] != hits[0].get("projectId"))):
+                    return dict(decision="manual_review", reason="readback_identity_conflict",
+                                source_key=source_key, task_key=task_key)
                 if len(hits) == 1:
                     return dict(decision="recovered", reason="confirmed_by_marker", task=hits[0],
                                 source_key=source_key, task_key=task_key)

@@ -122,7 +122,7 @@ def execute(config, args):
             return search_groups(client, groups, begin, end, args.keyword or "", args.offset)
         if args.command == "messages":
             return timeline(client, groups[args.group], begin, end, args.offset), 0
-        if args.command in ("resources", "file"):
+        if args.command in ("resources", "file", "ocr", "transcribe", "zip-list"):
             return resources(client, groups[args.group], begin, end, args.command,
                              args.item, config.get("attachmentRoot"), args.offset), 0
         if args.command == "search":
@@ -162,6 +162,8 @@ def execute(config, args):
                 {str(s).strip() for s in raw_senders if isinstance(s, str) and s.strip()}
                 if isinstance(raw_senders, list) else None
             )
+            recovered = dedup.reconcile_markers(tasks, set(groups.values()), config["projects"][0],
+                                                 int(time.time())) if write_live else 0
             sync_result = sync_candidates(
                 dida_http if write_live else None,
                 all_candidates,
@@ -172,6 +174,7 @@ def execute(config, args):
                 now=int(time.time()),
                 allowed_senders=allowed_senders or None,
             )
+            sync_result["recovered"] = recovered
             if len(owners) != len(sync_result["items"]):
                 raise ValueError("同步结果不完整")
             for idx, item in zip(owners, sync_result["items"]):
@@ -191,7 +194,7 @@ def execute(config, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["members", "stats", "search-groups", "messages", "search", "preview", "audit", "plan", "sync", "resources", "file"])
+    parser.add_argument("command", choices=["members", "stats", "search-groups", "messages", "search", "preview", "audit", "plan", "sync", "resources", "file", "ocr", "transcribe", "zip-list"])
     parser.add_argument("config", type=Path)
     parser.add_argument("--group")
     parser.add_argument("--keyword")

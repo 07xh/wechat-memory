@@ -548,6 +548,15 @@ async function policyRoute(request,env,requestId) {
     const {tools}=await readJson(request);
     if(!Array.isArray(tools)||tools.length>3||tools.some(t=>!ALLOWED_REMOTE_TOOLS.has(t)))throw new HttpError(400,"invalid_tools","仅支持三项只读功能");
     await db.prepare("INSERT INTO wm_query_policy(device_id,tools) VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET tools=excluded.tools").bind(id,JSON.stringify([...new Set(tools)])).run();
+    // Disable previously queued work and discard undelivered results immediately.
+    for (const tool of ALLOWED_REMOTE_TOOLS) {
+      if (tools.includes(tool)) continue;
+      await db.prepare(
+        "UPDATE remote_queries SET status='cancelled', params_json='{}', result_json=NULL, " +
+        "error_code='disabled', completed_at=? WHERE device_id=? AND tool_name=? " +
+        "AND (status IN ('pending','claimed') OR (status='completed' AND result_json IS NOT NULL))"
+      ).bind(new Date().toISOString(), id, tool).run();
+    }
     await audit(db,"admin","owner","remote.tools_updated","device",id,{tools});
   }
   return json(request,env,requestId,{ok:true,device:id,tools:await remotePolicy(db,id)});

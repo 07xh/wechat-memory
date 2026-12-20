@@ -29,7 +29,7 @@ def selected_file(row, root):
 def resources(client, chat, start, end, command, item, root, offset):
     with client.lock:
         client.deadline = time.monotonic() + client.timeout
-        rows = read_pages(lambda *a: decode(client._page(*a, media=command == "file")),
+        rows = read_pages(lambda *a: decode(client._page(*a, media=command in {"file", "ocr", "zip-list"})),
                           chat, client.allowed, start, end)
         index = {f'{r["timestamp"]}-{r["local_id"]}': r for r in rows
                  if r.get("type") in {"image", "file", "voice", "link", "merged_forward"}}
@@ -41,9 +41,36 @@ def resources(client, chat, start, end, command, item, root, offset):
                 {"item": key, "type": r["type"], "time": r["timestamp"],
                  "name": redact_message(r.get("file_name") or r["text"], 120)}
                 for key, r in list(reversed(list(index.items())))[offset:offset+100]]}
-        if (command != "file" or "wechat_read_file" not in client.tools or item not in index
+        if command == "transcribe":
+            row = index.get(item)
+            if not row or row["type"] != "voice" or offset:
+                raise PermissionError
+            voice_id = row["local_id"]
+        elif command in {"ocr", "zip-list"}:
+            row = index.get(item)
+            if not row or row["type"] not in {"image", "file"} or offset:
+                raise PermissionError
+            path, before = selected_file(row, root)
+        elif (command != "file" or "wechat_read_file" not in client.tools or item not in index
                 or index[item]["type"] != "file" or not 0 <= offset < 30000):
             raise PermissionError
+    # Voice delegation takes its own lock. OCR and ZIP processing need no pipe.
+    if command == "transcribe":
+        from multimedia import transcribe_voice
+        return transcribe_voice(client, chat, voice_id)
+    if command in {"ocr", "zip-list"}:
+        from multimedia import offline_ocr_image, safe_zip_preview
+        import zipfile
+        try:
+            result = offline_ocr_image(path) if command == "ocr" else safe_zip_preview(path)
+        except (zipfile.BadZipFile, ImportError, RuntimeError) as exc:
+            raise ValueError("本地解析失败，请检查附件或离线引擎") from exc
+        _, after = selected_file(row, root)
+        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+            raise ValueError("附件已变更")
+        return result
+    with client.lock:
+        client.deadline = time.monotonic() + client.timeout
         title = index[item]["file_name"].casefold()
         if sum(1 for row in index.values() if row.get("type") == "file"
                and row["file_name"].casefold() == title) != 1:

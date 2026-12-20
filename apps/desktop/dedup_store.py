@@ -54,6 +54,8 @@ class DedupStore:
                     updated_at INTEGER NOT NULL
                 )
             """)
+            db.execute("CREATE INDEX IF NOT EXISTS idx_recovery ON synced_tasks(source_key, chat_id) "
+                       "WHERE status IN ('uncertain','in_progress')")
             db.execute("CREATE INDEX IF NOT EXISTS idx_synced_task_key ON synced_tasks(task_key)")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS compensation_queue (
@@ -120,6 +122,42 @@ class DedupStore:
                 "updated_at": row[6],
             }
 
+    def remember_receipt(self, source, project, task_id):
+        with closing(self._connect()) as db, db:
+            db.execute("UPDATE synced_tasks SET dida_project_id=?, dida_task_id=? "
+                       "WHERE source_key=? AND status='in_progress'", (project, task_id or None, source))
+
+    def reconcile_markers(self, tasks, groups, project, now):
+        """Resolve late read-backs even when the original message has aged out."""
+        if not groups:
+            return 0
+        hits = {}
+        for task in tasks:
+            if task.get("projectId") == project and task.get("id"):
+                for marker in task.get("markers", ()):
+                    hits.setdefault(marker, []).append(task)
+        if not hits:
+            return 0
+        recovered = 0
+        with closing(self._connect()) as db, db:
+            keys = db.execute("SELECT source_key, chat_id, dida_task_id, dida_project_id FROM synced_tasks "
+                              "WHERE status IN ('uncertain','in_progress')").fetchall()
+            for key, chat, expected, owner in keys:
+                if chat not in groups or len(hits.get(key, ())) != 1:
+                    continue
+                task = hits[key][0]
+                if (expected and task["id"] != expected) or (owner and owner != project):
+                    continue
+                cur = db.execute("UPDATE synced_tasks SET status=?, dida_task_id=?, dida_project_id=?, updated_at=? "
+                                 "WHERE source_key=? AND status IN ('uncertain','in_progress')",
+                                 ("completed" if task.get("completed") else "synced", task["id"], project, now, key))
+                if cur.rowcount:
+                    db.execute("DELETE FROM compensation_queue WHERE source_key=?", (key,))
+                    db.execute("UPDATE review_queue SET status='resolved', updated_at=? "
+                               "WHERE source_key=? AND status='pending' AND reason IN ('unconfirmed_write','readback_identity_conflict')", (now, key))
+                    recovered += 1
+        return recovered
+
     def claim_source(
         self,
         source_key: str,
@@ -132,6 +170,10 @@ class DedupStore:
         """Atomically reserve a source_key before live creation to prevent concurrent duplicates."""
         ts = int(time.time()) if now is None else int(now)
         with closing(self._connect()) as db, db:
+            # Serialize check-and-reserve for two messages describing the same task.
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM synced_tasks WHERE task_key=? LIMIT 1", (task_key,)).fetchone():
+                return False
             cur = db.execute(
                 """INSERT OR IGNORE INTO synced_tasks
                    (source_key, task_key, chat_id, dida_task_id, dida_project_id, status, due_date, updated_at)
@@ -231,6 +273,8 @@ class DedupStore:
                 (source_key, task_key, chat_id, dida_task_id, dida_project_id, status, due_date, ts),
             )
             db.execute("DELETE FROM compensation_queue WHERE source_key=?", (source_key,))
+            db.execute("UPDATE review_queue SET status='resolved', updated_at=? "
+                       "WHERE source_key=? AND status='pending' AND reason IN ('unconfirmed_write','readback_identity_conflict')", (ts, source_key))
 
     def enqueue_retry(
         self,

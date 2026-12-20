@@ -32,7 +32,30 @@ def smoke(folder):
 def replace(path, content):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         tmp.write(content)
-    os.replace(tmp.name, path)
+    try:
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def switch(entries):
+    """Restore previous launchers if the final version switch fails."""
+    originals = {path: path.read_bytes() if path.exists() else None for path, _ in entries}
+    changed = []
+    try:
+        for path, content in entries:
+            replace(path, content)
+            changed.append(path)
+    except OSError as exc:
+        for path in reversed(changed):
+            try:
+                if originals[path] is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    replace(path, originals[path])
+            except OSError as restore_error:
+                exc.add_note(f"入口恢复失败 {path.name}: {restore_error}")
+        raise
 
 
 def change(source, root, rollback=False):
@@ -61,11 +84,13 @@ def change(source, root, rollback=False):
         raise ValueError("版本目录损坏")
     smoke(target)
     dispatch = target / "payload" / "dispatch.py"
+    entries = []
     if dispatch.exists():
-        replace(root / "dispatch.py", dispatch.read_bytes())
-    replace(root / "memory.py", (target / "payload" / "launcher.py").read_bytes())
-    replace(root / "WeChatMemory.pyw", b'import sys,json,pathlib\nr=pathlib.Path(__file__).resolve().parent\nk=json.loads((r/"current.json").read_bytes())[0]\nsys.path.insert(0,str(r/"versions"/k/"payload"))\nfrom window import main\nmain()\n')
-    replace(state, json.dumps(([key] + [n for n in history if n != key])[:2]).encode())
+        entries.append((root / "dispatch.py", dispatch.read_bytes()))
+    entries.append((root / "memory.py", (target / "payload" / "launcher.py").read_bytes()))
+    entries.append((root / "WeChatMemory.pyw", b'import sys,json,pathlib\nr=pathlib.Path(__file__).resolve().parent\nk=json.loads((r/"current.json").read_bytes())[0]\nsys.path.insert(0,str(r/"versions"/k/"payload"))\nfrom window import main\nmain()\n'))
+    entries.append((state, json.dumps(([key] + [n for n in history if n != key])[:2]).encode()))
+    switch(entries)
     return target / "payload"
 
 

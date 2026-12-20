@@ -361,7 +361,7 @@ def sync_candidates(
                     excerpt=str(cand.get("text") or cand.get("excerpt") or cand.get("title") or ""),
                     now=ts,
                 )
-                if plan["reason"] == "unconfirmed_write":
+                if plan["reason"] in ("unconfirmed_write", "readback_identity_conflict"):
                     dedup.mark_uncertain(source_key, ts)
                 dedup.log_op("review", "queued", chat_id=chat_id, source_key=source_key, detail=plan["reason"], now=ts)
             summary["items"].append({"decision": decision, "source_key": source_key, "reason": plan["reason"]})
@@ -382,11 +382,13 @@ def sync_candidates(
                     continue
                 content = f"{cand.get('title', '')}\n{SOURCE_MARKER}{source_key}】\n{TASK_KEY_MARKER}{task_key}】"
                 created = client.create_task(project_id, str(cand["title"]), content, due_date=due_iso)
-                tid = str((created or {}).get("id") or (created or {}).get("taskId") or "")
+                tid = str(created.get("id") or created.get("taskId") or "") if isinstance(created, dict) else ""
+                dedup.remember_receipt(source_key, project_id, tid)
                 # Read-back confirmation
                 refreshed = client.load_tasks([project_id], now=ts)
                 matches = [t for t in refreshed if (tid and t["id"] == tid) or source_key in t.get("markers", set())]
-                if len(matches) != 1:
+                if (len(matches) != 1 or matches[0].get("projectId") != project_id
+                        or not matches[0].get("id") or (tid and matches[0]["id"] != tid)):
                     raise DidaError("写入后回读确认未找到新建任务")
                 tid = matches[0]["id"]
                 dedup.record_synced(source_key, task_key, chat_id, status="synced", dida_task_id=tid, dida_project_id=project_id, due_date=due_iso, now=ts)

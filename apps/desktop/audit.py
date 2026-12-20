@@ -48,21 +48,38 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
         details = row.get("description", "") if kind in ("link", "merged_forward", "forward") else ""
         if kind == "voice" and row.get("voice_text"):
             text = row["voice_text"]
+        if kind == "image" and isinstance(row.get("ocr_text"), str):
+            text = (text + " " + row["ocr_text"]).strip()
         if kind == "file":
             fname = str(row.get("file_name") or "").strip()
+            if isinstance(row.get("file_text"), str):
+                text = (text + " " + row["file_text"]).strip()
             if fname and fname not in text:
                 text = (text + " " + fname).strip()
         incomplete = False
+        forwarded = None
         if kind in ("merged_forward", "forward"):
             children = row.get("forwarded_messages") or []
             incomplete = len(children) > 50
             parts = []
-            for child in (row.get("forwarded_messages") or [])[:50]:
+            # Search beyond the display excerpt, with a per-message work cap.
+            remaining = 64000
+            for i, child in enumerate(children[:256]):
+                if remaining <= 0:
+                    incomplete = True
+                    break
                 if isinstance(child, dict):
                     ctext = str(child.get("text") or "").strip()
                     if ctext:
                         incomplete |= len(ctext) > 500
-                        parts.append(ctext[:500])
+                        excerpt = ctext[:min(remaining, 4000)]
+                        remaining -= len(excerpt)
+                        if i < 50:
+                            parts.append(excerpt[:500])
+                        if forwarded is None and incomplete:
+                            hit = classify(excerpt, row["timestamp"])
+                            if hit:
+                                forwarded = hit
             if parts:
                 joined = " ".join(parts)
                 if joined not in text:
@@ -74,7 +91,7 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
             text = text[:20000]
         if len(quote) > 20000:
             raise ValueError("消息上下文超限")
-        candidate = classify(text, row["timestamp"])
+        candidate = classify(text, row["timestamp"]) or forwarded
         if quote and (candidate or any(w in text for w in
                 ("改到", "改为", "改成", "改期", "取消", "作废", "延期", "推迟", "延后", "顺延",
                  "提前", "更正", "修正", "补充", "补交", "催交", "截止", "查寝", "地点", "时间"))):
@@ -95,7 +112,7 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
             (len(matches) > 1, "multiple_matches"),
             (matches, "title_match"),
             (row.get("quoted"), "quoted"),
-            (kind in ("file", "link", "merged_forward", "forward", "voice"), "media_or_link"),
+            (kind in ("file", "link", "merged_forward", "forward", "voice", "image"), "media_or_link"),
             (candidate["action"] != "create", "non_create"),
             (not key, "empty_subject"),
             (candidate.get("manualReview"), "manual_rule"),

@@ -9,7 +9,8 @@ function fixture(t) {
   t.after(() => sql.close());
   sql.exec(`
     CREATE TABLE devices(id TEXT PRIMARY KEY, token_hash TEXT, name TEXT, created_at TEXT, last_seen_at TEXT, revoked_at TEXT);
-    CREATE TABLE wm_query_policy(device_id TEXT, tools TEXT);
+    CREATE TABLE wm_query_policy(device_id TEXT PRIMARY KEY, tools TEXT);
+    CREATE TABLE audit_events(id,actor_type,actor_id,action,target_type,target_id,details_json,created_at);
     CREATE TABLE wm_group_names(device_id TEXT, names_json TEXT, updated_at TEXT);
     CREATE TABLE remote_queries(id TEXT PRIMARY KEY, device_id TEXT, tool_name TEXT, params_json TEXT,
       status TEXT, created_at TEXT, expires_at TEXT, claimed_at TEXT, result_json TEXT, error_code TEXT, completed_at TEXT);
@@ -69,6 +70,35 @@ test("MCP handshake, directory and single-consumer statistics round trip", async
   const claims = await Promise.all([claimPendingQuery(db,"demo"),claimPendingQuery(db,"demo")]);
   assert.deepEqual(claims.filter(r=>r.query).map(r=>r.query.id),[query_id]);
   await completeQuery(db,"demo",query_id,{ok:true,result:{count:3}},audit);
-  assert.equal((await call("memory_get_query_result",{query_id})).result.count,3);
+  const results = await Promise.all([call("memory_get_query_result",{query_id}), call("memory_get_query_result",{query_id})]);
+  assert.deepEqual(results.filter(r=>r.result).map(r=>r.result.count),[3]);
   assert.equal(db.sql.prepare("SELECT result_json FROM remote_queries").get().result_json,null);
+});
+
+test("policy change purges disabled queries and preserves permitted statistics", async t => {
+  const db = fixture(t);
+  db.sql.exec(`INSERT INTO remote_queries(id,device_id,tool_name,status,params_json,result_json) VALUES
+    ('a','demo','recent_messages','completed','{}','{"items":[]}'),
+    ('b','demo','search_messages','claimed','{"keyword":"test"}',NULL),
+    ('c','demo','group_stats','pending','{}',NULL)`);
+  const token = "synthetic".repeat(6);
+  const response = await worker.fetch(new Request("https://memory.example/v1/admin/query-policy?device=demo", {
+    method: "POST", headers: {Authorization: "Bearer " + token, "Content-Type":"application/json"},
+    body: JSON.stringify({tools:["group_stats"]}),
+  }), { DB: db, ADMIN_API_TOKEN: token });
+  assert.equal(response.status,200);
+  const rows = db.sql.prepare("SELECT * FROM remote_queries ORDER BY id").all();
+  assert.deepEqual(rows.map(r=>r.status),["cancelled","cancelled","pending"]);
+  assert.equal(rows[0].result_json,null);
+  assert.equal(rows[1].params_json,"{}");
+});
+
+test("invalid query arguments never queue work", async t => {
+  const db = fixture(t);
+  for (const hours of [0,169,1.5,"24"]) {
+    const reply = await handleMcpRpc(db,{jsonrpc:"2.0",id:1,method:"tools/call",
+      params:{name:"memory_submit_query",arguments:{device_id:"demo",group_alias:"g1",tool:"group_stats",hours}}}, async()=>{});
+    assert.equal(reply.payload.result.isError,true);
+  }
+  assert.equal(db.writes,0);
 });
