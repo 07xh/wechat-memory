@@ -38,7 +38,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - run: node --test
+      - run: npm ci
+        working-directory: apps/cloud
+      - run: npm run check
+        working-directory: apps/cloud
+      - run: npm test
         working-directory: apps/cloud
 
   windows-package:
