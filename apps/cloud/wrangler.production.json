@@ -1,0 +1,30 @@
+{
+  "name": "wechat-mcp",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "wechat.0701000.xyz",
+      "custom_domain": true
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "0 * * * *"
+    ]
+  },
+  "vars": {
+    "ENVIRONMENT": "development",
+    "CORS_ORIGINS": ""
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "wechat-cloud-dev",
+      "database_id": "df318c94-358b-458d-913a-81b3fdc81ef6",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

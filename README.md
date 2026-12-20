@@ -36,7 +36,7 @@
 
 系统坚持**本机优先、微信严格只读、原始数据不出本机、滴答清单为唯一正式任务端**原则。当前为开发版，云端连接、远程查询与正式写入均默认关闭，用户可按需逐步启用只读预览、离线对账、定时补查、图形工作台和私有云端控制能力。
 
-> **说明**：`upstream.lock` 仅记录上游接口参考版本，本仓库不捆绑也不自动启动外部微信读取服务；`apps/cloud` 迁入自 [`07xh/wechat-cloud`](https://github.com/07xh/wechat-cloud/tree/b4df561d2217e56d8d14771ef5cc93b0b2ca9b05)，未包含生产部署绑定，切勿对已有 D1 数据库重放历史迁移。
+> **说明**：`upstream.lock` 仅记录上游接口参考版本，本仓库不捆绑也不自动启动外部微信读取服务；`apps/cloud` 迁入自 [`07xh/wechat-cloud`](https://github.com/07xh/wechat-cloud/tree/b4df561d2217e56d8d14771ef5cc93b0b2ca9b05)，正式部署配置位于 `apps/cloud/wrangler.production.json`，切勿对已有 D1 数据库重放历史迁移。
 
 ---
 
@@ -49,7 +49,7 @@
 
 ## 同步恢复与升级
 
-- 本项目的云端变更统一维护在 `apps/cloud`，独立仓库保留为迁入来源。部署绑定与线上版本单独核对。
+- 本项目的云端变更统一维护在 `apps/cloud`，旧独立仓库仅作为历史来源。正式 Worker 为 `wechat-mcp`，保留现有数据库与设备授权。
 - 首次升级请沿用原配置运行一次，以便按旧键迁移进度。此后格式化配置或更改群别名不会重置进度。不同账号共用配置路径时，为各账号分别设置稳定的 `accountId`。预览和正式写入分别记录覆盖范围。
 - `sync_policy.py` 负责同步决策。改期、取消、引用和不完整转发进入复核。转发超过 50 条、单条超过 500 字或合并内容超过 20000 字时进入复核。扩展检索最多检查 256 条、每条 4000 字、累计 64000 字，仅提取候选线索，请核对本机原消息。
 - 写入中断后，下次补查按消息标记核对滴答。15 分钟内未确认时保留进度，超时仍无法确认则进入本地人工复核，不自动重发。可在 `scheduled.py 配置路径 --status` 查看各群最近尝试状态和复核原因计数。
@@ -239,9 +239,9 @@ $job = '.\apps\desktop\schedule.ps1'
 - 触发机制：登录后 45 秒及每 15 分钟检查一次，仅在北京时间 `07:00` 至 `23:15` 前执行；首次回看 72 小时，后续至少重叠 1 小时，长时间离线每轮最多前进 6 天。
 - 退出码约定：`0` 全部成功或跳过，`2` 部分群失败，`1` 全部失败或配置错误。
 
-### 桌面端连接开发云端（可选）
+### 桌面端连接云端（可选）
 
-状态上报与远程查询默认关闭。如需连接开发版控制面（`https://wechat-cloud-dev.3267597860.workers.dev`），在主配置 `local.json` 同目录新建 `local.json.cloud.json`：
+状态上报与远程查询默认关闭。如需连接正式控制面（`https://wechat.0701000.xyz`），在主配置 `local.json` 同目录新建 `local.json.cloud.json`：
 
 ```json
 {
@@ -254,7 +254,7 @@ $job = '.\apps\desktop\schedule.ps1'
 ```
 
 - 已迁移默认配置使用当前 Windows 用户的 DPAPI 凭据；其他配置可通过环境变量 `WECHAT_CLOUD_DEVICE_TOKEN` 传入，**切勿将令牌写入仓库**。
-- 云端升级请按序先应用 `apps/cloud/migrations/`（包含 `0005_query_policy.sql`、`0006_console_auth.sql`、`0007_group_names.sql`），再部署 Worker。
+- 云端部署和数据库升级见 [生产部署说明](apps/cloud/docs/deployment.md)。已有生产库必须先核对已应用迁移，禁止重放历史迁移。
 - 已有旧固定路径计划任务的用户升级时，先运行 `.\migrate_jobs.ps1 -WhatIf` 核对，再执行 `.\migrate_jobs.ps1`。
 
 ---

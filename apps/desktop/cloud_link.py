@@ -1,4 +1,4 @@
-"""Opt-in development bridge. Never include message data in sync reports."""
+"""Opt-in cloud bridge. Never include message data in sync reports."""
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ from uuid import UUID
 
 from remote_worker import ALLOWED_TOOLS, _http_json, poll_once, poll_delay
 
-BASE = "https://wechat-cloud-dev.3267597860.workers.dev"
+BASE = "https://wechat.0701000.xyz"
 RUNS = BASE + "/v1/devices/me/sync-runs"
 TOOLS = ALLOWED_TOOLS
 
