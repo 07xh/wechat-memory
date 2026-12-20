@@ -31,7 +31,7 @@ class QueryFakeDB {
               return row && !row.revoked_at ? { id: row.id } : null;
             }
             if (sql.includes("FROM remote_queries WHERE id = ?")) {
-              return db.queries.get(values[0]) || null;
+              return structuredClone(db.queries.get(values[0]) || null);
             }
             if (sql.includes("SELECT pending.*, expiry.stale")) {
               const [deviceId, nowIso] = values;
@@ -104,7 +104,8 @@ class QueryFakeDB {
             }
             if (sql.includes("UPDATE remote_queries SET params_json = '{}', result_json = NULL WHERE id = ?")) {
               const q = db.queries.get(values[0]);
-              if (q) {
+              if (q?.status === "completed" && q.result_json != null && q.expires_at > values[1] &&
+                  db.devices.get(q.device_id)?.revoked_at === null) {
                 q.params_json = "{}";
                 q.result_json = null;
                 return { meta: { changes: 1 } };
