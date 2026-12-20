@@ -199,6 +199,8 @@ class Console:
         hdr_right.pack(side="right", anchor="center")
         self._themed_frames.append((hdr_right, "bg"))
 
+        self._add_button(hdr_right, "应用更新", self.open_updates, variant="glass",
+                         height=32, font_size=9, parent_bg_key="bg").pack(side="right", padx=(sm, 0))
         self.theme_btn = self._add_button(
             hdr_right, "浅色外观", self.toggle_theme,
             variant="glass", height=32, font_size=9, parent_bg_key="bg",
@@ -349,6 +351,23 @@ class Console:
         )
         self._buttons.append((btn, parent_bg_key))
         return btn
+
+    def open_updates(self):
+        if self.busy:
+            messagebox.showinfo("应用更新", "请先等待当前操作完成。")
+            return
+        self.busy = True
+        self.state.set("应用更新")
+
+        def worker():
+            try:
+                from updater import launch
+                launch()
+            except (ImportError, OSError, subprocess.SubprocessError):
+                self.bus.put((1, "应用更新"))
+            else:
+                self.bus.put((0, "应用更新"))
+        threading.Thread(target=worker, daemon=True).start()
 
     def toggle_theme(self):
         self.theme_name = "light" if self.theme_name == "dark" else "dark"

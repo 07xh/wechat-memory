@@ -151,7 +151,7 @@ def execute(config, args):
                         "candidates": len(cands),
                         "review": 0, "reviewReasons": {},
                     })
-                except (ProviderError, ValueError, KeyError, OSError):
+                except (ProviderError, ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError):
                     group_reports.append({"status": "unavailable"})
             raw_senders = config.get("allowedSenders")
             if raw_senders is not None and (not isinstance(raw_senders, list) or

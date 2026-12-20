@@ -123,13 +123,17 @@ def _run(path, now, runner, status, cloud):
             try:
                 report, exit_code = runner(dict(config, groups=subset), args)
                 results = report["groups"]
+                if not isinstance(results, list) or len(results) != len(indexes):
+                    raise ValueError("无法将结果对应到各群")
+                results = [r if isinstance(r, dict) and isinstance(r.get("status"), str)
+                           and all(type(r.get(k, 0)) is int and r.get(k, 0) >= 0
+                                   for k in ("candidates", "review"))
+                           else {"status": "unavailable"} for r in results]
                 if allow_write and report.get("sync", {}).get("mode") != "write":
                     raise ValueError("未执行写入")
                 if (exit_code or report.get("sync", {}).get("failed")) and all(
                         r.get("status") == "ok" for r in results):
                     raise ValueError("未定位失败群，保留全部进度")
-                if len(results) != len(indexes):
-                    raise ValueError
             except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
                 results = [{"status": "unavailable"} for _ in indexes]
             for i, result in zip(indexes, results):

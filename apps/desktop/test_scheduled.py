@@ -65,3 +65,10 @@ class Scheduled(unittest.TestCase):
         self.check(16*3600)
         self.check(DAY)
         self.assertEqual(self.calls[-1][1], 24)
+
+    def test_malformed_group_does_not_block_healthy_group(self):
+        def partial(config, args):
+            return {"groups": [{"status":"ok"}, {"status":"ok","candidates":-1}]}, 0
+        self.assertEqual(run(self.path, self.now, partial)[1], 2)
+        self.assertEqual(self.check(4)[1], 0)
+        self.assertEqual(self.calls[-1][0], ["b"])

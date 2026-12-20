@@ -36,7 +36,7 @@ LABELS = {
 
 class StudioState:
     def __init__(self, config_path=None):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.config = Path(config_path) if config_path else (Path.home() / "wechat-memory-local.json")
         self.busy = False
         self.state = "就绪"
@@ -140,6 +140,26 @@ class StudioState:
             self.write("已打开云端管理页，请在浏览器确认登录状态。" if ok else "登录未完成，请检查网络和本机管理员授权。")
 
         threading.Thread(target=launch, daemon=True).start()
+        return {"ok": True}
+
+    def open_updates(self):
+        with self.lock:
+            if self.busy:
+                return {"ok": False, "error": "请先等待当前操作完成。"}
+            self.busy = True
+            self.state = "应用更新"
+
+        def worker():
+            try:
+                from updater import launch
+                launch()
+            except (ImportError, OSError, subprocess.SubprocessError):
+                self.write("无法启动更新窗口，请检查安装目录。")
+            finally:
+                with self.lock:
+                    self.busy = False
+                    self.state = "就绪"
+        threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}
 
     def choose_config_dialog(self):
@@ -795,6 +815,7 @@ def render_studio_html():
       </div>
       <div class="toolbar">
         <div class="status-pill"><span class="dot" id="state-dot"></span><span id="state-label">就绪</span></div>
+        <button class="btn btn-secondary btn-sm" type="button" onclick="openUpdates()">应用更新</button>
         <button class="btn btn-sm" type="button" onclick="switchView('reader')">消息阅读器</button>
         <button class="btn btn-secondary btn-icon" type="button" onclick="toggleTheme()" title="切换深浅色">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
@@ -1016,6 +1037,10 @@ function confirmSchedule(cmd) {
     runAndShow(cmd);
   }
 }
+async function openUpdates() {
+  const r = await api('/api/updates', {});
+  if (!r.ok) toast(r.error);
+}
 async function verifyBinding() { await api('/api/verify', {}); toast('正在刷新绑定状态…'); }
 async function loginCloud() { await api('/api/login', {}); toast('正在打开云端管理页…'); }
 async function chooseConfig() {
@@ -1148,6 +1173,8 @@ def make_handler(studio, token):
             if self.path == "/api/verify":
                 studio.verify()
                 res = {"ok": True}
+            elif self.path == "/api/updates":
+                res = studio.open_updates()
             elif self.path == "/api/login":
                 res = studio.login_cloud()
             elif self.path == "/api/clear":
