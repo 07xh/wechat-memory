@@ -83,7 +83,7 @@ jobs:
           if-no-files-found: error
 
   publish-windows:
-    if: github.repository == '07xh/wechat-memory' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before == '8b9e015e55a5af460fc630ef1da4c91f561420c8' && github.event.head_commit.message == 'Release Windows desktop with in-app updates and reliable pagination'
+    if: github.repository == '07xh/wechat-memory' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before == '61390d413efe2e1ac885644713e50aa6fbe0f00f' && github.event.head_commit.message == 'Release Windows desktop with background recovery and audit status'
     needs: windows-package
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -128,7 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$RELEASE_TAG" WeChatMemory-Windows.zip SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "微信记忆 $RELEASE_TAG" --notes 'Windows 工作台新增应用内更新、本地 ZIP 导入和回退。改进独立后台、消息分页、隔夜补查及分群异常恢复。需要 Python 3.12+。解压后运行 Install.cmd，从 %LOCALAPPDATA%\WeChatMemory\WeChatMemory.pyw 启动。需要独立后台的已配对用户可运行 Repair-Background.cmd。远程分页需要配套云端版本。'
+          gh release create "$RELEASE_TAG" WeChatMemory-Windows.zip SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "微信记忆 $RELEASE_TAG" --notes '改进群消息对账，临时空页会在原位置重试。工作台显示独立后台心跳、候选及待复核数量。持续空闲时降低远程查询频率。需要 Python 3.12+，可应用内更新或解压运行 Install.cmd。新对账任务支持失败后每隔两分钟重试，最多两次，已有任务需重新注册才会应用此设置。已配对用户可通过 Repair-Background.cmd 修复独立远程查询任务。'
       - name: Verify public download using the desktop updater
         run: |
           PYTHONPATH=apps/desktop python - <<'PY'
