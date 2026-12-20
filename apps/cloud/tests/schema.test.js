@@ -100,6 +100,10 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   const runList=await handleRequest(new Request(origin+"/v1/admin/sync-runs",{headers:{Authorization:"Bearer "+env.ADMIN_API_TOKEN}}),env);
   assert.deepEqual(JSON.parse((await runList.json()).syncRuns[0].summary_json).groups,groups);
   const [latest] = (await call("memory_sync_overview")).runs;
+  assert.deepEqual(latest.groups, [{...groups[0], name:names[0].name}]);
+  assert.equal("report" in latest, false);
+  assert.deepEqual((await call("memory_sync_overview",{device_id:"missing"})).runs, []);
+  await assert.rejects(call("memory_sync_overview",{limit:0}));
   assert.equal(latest.error_code, "local_partial");
   assert.equal(latest.client_version, "desktop-dev");
   const submit = () => call("memory_submit_query", {

@@ -274,13 +274,14 @@ class DidaHttpClient:
         }
         if due_date:
             payload["dueDate"] = due_date
+            payload["reminders"] = ["TRIGGER:-PT30M"]
         return self.call("create_task", {"task": payload})
 
     def update_task_due(self, project_id: str, task_id: str, due_date: str, note: str = "") -> dict:
         payload: dict = {"id": task_id, "projectId": project_id, "dueDate": due_date}
         if note:
             payload["content"] = note
-        return self.call("update_task", {"task": payload})
+        return self.call("update_task", {"task_id": task_id, "task": payload})
 
 
 def format_due_iso(deadline: dict | None) -> str | None:

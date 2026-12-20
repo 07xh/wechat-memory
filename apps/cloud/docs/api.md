@@ -110,7 +110,7 @@ Updates use optimistic revision checks. A one-time run request is not duplicated
 
 ## Remote MCP query relay
 
-- `POST /mcp`: JSON-RPC 2.0 Streamable HTTP endpoint (`initialize`, `notifications/initialized` -> `202 Accepted`, `tools/list`, `tools/call`) for `memory_list_devices`, `memory_sync_overview`, `memory_submit_query`, `memory_get_query_result`, and `memory_cancel_query`. Non-POST methods return `405 Method Not Allowed`.
+- `POST /mcp`: JSON-RPC 2.0 Streamable HTTP endpoint (`initialize`, `notifications/initialized` -> `202 Accepted`, `tools/list`, `tools/call`) for `memory_list_devices`, `memory_list_groups`, `memory_sync_overview`, `memory_submit_query`, `memory_get_query_result`, and `memory_cancel_query`. Non-POST methods return `405 Method Not Allowed`.
 - Authentication: `POST /mcp` uses dedicated `MCP_API_TOKEN` when configured (strictly separated from `ADMIN_API_TOKEN`); falls back to `ADMIN_API_TOKEN` only when `MCP_API_TOKEN` is unset. The management web console uses `POST /v1/admin/mcp` with `ADMIN_API_TOKEN`.
 - Device relay endpoints (require device token): `POST /v1/devices/me/queries/claim` and `POST /v1/devices/me/queries/{queryId}/complete` (result capped at 7 KiB within the 8 KiB JSON request limit).
 
@@ -129,3 +129,5 @@ POST /v1/devices/me/control with device authentication and exactly these fields:
 ```
 
 The Worker computes ok, partial or failed and appends snapshot.reviewed to the admin audit log. It never acknowledges a pending sync request, updates sync metrics or stores group labels in this event. Each accepted POST appends one event. No automatic retries. Offline generator: python apps/desktop/receipt.py DIRECTORY from repository root. This prints counts only and does not send them. Cloud tests also require Python 3.12 for the cross-runtime fixture.
+
+`memory_sync_overview` accepts optional `device_id` and `limit` (1–50). Active devices only. Each run includes `groups` (null when unreported), with alias, current name, status, candidates and review. These counts do not verify Dida writes.
