@@ -86,11 +86,13 @@ def stage(data, folder, digest=None, tag=None):
             raise UpdateError("解压后超过大小限制。")
         names = set()
         for entry in entries:
-            name = entry.filename
-            if (name.casefold() in names or "\\" in name or ":" in name or name.startswith("/")
+            name = entry.orig_filename
+            if (name != entry.filename or name.casefold() in names or "\\" in name or ":" in name or name.startswith("/")
                     or ".." in name.split("/") or (entry.external_attr >> 16) & 0o170000 == 0o120000):
                 raise UpdateError("压缩包路径无效。")
             names.add(name.casefold())
+        if "manifest.json" not in archive.namelist():
+            raise UpdateError("缺少更新清单，请选择完整的 Windows ZIP。")
         raw = archive.read("manifest.json")
         manifest = json.loads(raw)
         required = {"launcher.py", "window.py", "demo.py", "dispatch.py", "cloud_poll.py",

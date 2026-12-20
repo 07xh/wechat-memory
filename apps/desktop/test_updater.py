@@ -41,9 +41,16 @@ class Updates(unittest.TestCase):
             for name in ("../evil", "payload/../evil", "C:/evil", "payload\\evil"):
                 buf = BytesIO()
                 with ZipFile(buf, "w") as z:
-                    z.writestr(name, "bad")
-                with self.assertRaises(u.UpdateError):
-                    u.stage(buf.getvalue(), folder)
+                    z.writestr(name.replace(chr(92), "/"), "bad")
+                # Preserve raw backslashes even when Windows ZipFile normalizes paths.
+                data = buf.getvalue().replace(name.replace(chr(92), "/").encode(), name.encode())
+                with self.assertRaisesRegex(u.UpdateError, "路径"):
+                    u.stage(data, folder)
+            buf = BytesIO()
+            with ZipFile(buf, "w") as z:
+                z.writestr("README.md", "no manifest")
+            with self.assertRaisesRegex(u.UpdateError, "缺少更新清单"):
+                u.stage(buf.getvalue(), folder)
             with self.assertRaises(u.UpdateError):
                 u.stage(b"broken", folder, "a"*64)
             self.assertEqual(list(folder.iterdir()), [])
