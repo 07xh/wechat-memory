@@ -152,6 +152,8 @@ def poll_once(base_url: str, device_token: str, config: dict, *, now: int | None
             raise ValueError("remote_tools_not_configured")
         if query.get("tool") not in allowed_tools:
             raise ValueError("tool_not_authorized")
+        if query.get("tool") != "group_stats" and config.get("allowRemoteContent") is not True:
+            raise ValueError("remote_content_disabled")
         result = execute_remote_query(config, query, now=now)
         if not active():
             return {"claimed": True, "status": "stopped"}

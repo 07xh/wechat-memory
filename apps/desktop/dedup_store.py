@@ -140,6 +140,17 @@ class DedupStore:
             )
             return cur.rowcount == 1
 
+    def mark_uncertain(self, source_key: str, now: int) -> None:
+        """Close a stalled reservation only after its review record is durable."""
+        with closing(self._connect()) as db, db:
+            changed = db.execute(
+                "UPDATE synced_tasks SET status='uncertain', updated_at=? "
+                "WHERE source_key=? AND status='in_progress' AND updated_at<=?",
+                (now, source_key, now - 900),
+            )
+            if changed.rowcount:
+                db.execute("DELETE FROM compensation_queue WHERE source_key=?", (source_key,))
+
     def release_claim(self, source_key: str) -> None:
         """Release an uncommitted in_progress placeholder after a failed write attempt."""
         with closing(self._connect()) as db, db:

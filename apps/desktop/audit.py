@@ -52,12 +52,16 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
             fname = str(row.get("file_name") or "").strip()
             if fname and fname not in text:
                 text = (text + " " + fname).strip()
+        incomplete = False
         if kind in ("merged_forward", "forward"):
+            children = row.get("forwarded_messages") or []
+            incomplete = len(children) > 50
             parts = []
             for child in (row.get("forwarded_messages") or [])[:50]:
                 if isinstance(child, dict):
                     ctext = str(child.get("text") or "").strip()
                     if ctext:
+                        incomplete |= len(ctext) > 500
                         parts.append(ctext[:500])
             if parts:
                 joined = " ".join(parts)
@@ -66,6 +70,7 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
         if details and details not in text:
             text += " " + details
         if len(text) > 20000:
+            incomplete = True
             text = text[:20000]
         if len(quote) > 20000:
             raise ValueError("消息上下文超限")
@@ -76,9 +81,9 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
             combined = classify(text + " 引用：" + quote, row["timestamp"])
             if combined:
                 candidate = combined
-        if not candidate and kind in ("file", "link", "merged_forward", "forward") and text.strip():
+        if not candidate and (incomplete or (kind in ("file", "link", "merged_forward", "forward") and text.strip())):
             from rules import redact_message
-            candidate = dict(kind="resource", action="review", title=redact_message(text, 120),
+            candidate = dict(kind="resource", action="review", title=redact_message(text, 120) or "转发内容不完整，请查看原消息",
                              deadline={"precision": "unknown"}, manualReview=True)
         if not candidate:
             continue
@@ -86,6 +91,7 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
         matches = index.get(key, set())
         # One primary reason per candidate so totals reconcile with review counts.
         reason = next((label for condition, label in (
+            (incomplete, "truncated_forward"),
             (len(matches) > 1, "multiple_matches"),
             (matches, "title_match"),
             (row.get("quoted"), "quoted"),
@@ -97,7 +103,7 @@ def audit(fetch, chat, allowed, start, end, tasks, *, counts=None):
         evidence = json.dumps([chat, row["timestamp"], row["local_id"], text, quote],
                               ensure_ascii=True, separators=(",", ":"))
         fingerprint = hashlib.sha256(evidence.encode()).hexdigest()
-        output.append({"source": fingerprint, "sent": row["timestamp"], "chat_id": chat, "local_id": row["local_id"]} |
+        output.append({"source": fingerprint, "sender": str(row.get("sender") or "").strip(), "sent": row["timestamp"], "chat_id": chat, "local_id": row["local_id"]} |
                       {k: candidate[k] for k in ("title", "kind", "action", "deadline")} |
                       {"matches": len(matches), "status": "review" if reason else "preview", "reviewReason": reason})
     return output

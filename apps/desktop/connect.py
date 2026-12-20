@@ -150,11 +150,14 @@ def execute(config, args):
                     group_reports.append({
                         "status": "ok",
                         "candidates": len(cands),
-                        "review": sum(1 for c in cands if c.get("status") == "review"),
+                        "review": 0, "reviewReasons": {},
                     })
                 except (ProviderError, ValueError, KeyError, OSError):
                     group_reports.append({"status": "unavailable"})
             raw_senders = config.get("allowedSenders")
+            if raw_senders is not None and (not isinstance(raw_senders, list) or
+                    any(not isinstance(s, str) or not s.strip() for s in raw_senders)):
+                raise ValueError("发送人名单格式错误")
             allowed_senders = (
                 {str(s).strip() for s in raw_senders if isinstance(s, str) and s.strip()}
                 if isinstance(raw_senders, list) else None
@@ -166,12 +169,17 @@ def execute(config, args):
                 config["projects"][0],
                 dedup,
                 dry_run=not write_live,
-                now=end,
+                now=int(time.time()),
                 allowed_senders=allowed_senders or None,
             )
             if len(owners) != len(sync_result["items"]):
                 raise ValueError("同步结果不完整")
             for idx, item in zip(owners, sync_result["items"]):
+                if item["decision"] == "manual_review":
+                    group_reports[idx]["review"] += 1
+                    reasons = group_reports[idx]["reviewReasons"]
+                    reason = item.get("reason") or "manual_review"
+                    reasons[reason] = reasons.get(reason, 0) + 1
                 if item["decision"] == "failed":
                     group_reports[idx]["status"] = "write_error"
             failed_groups = sum(1 for g in group_reports if g["status"] != "ok")

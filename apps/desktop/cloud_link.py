@@ -101,7 +101,8 @@ def scope(path):
         if not all(alias and isinstance(chat, str) and chat.endswith("@chatroom")
                    and config["groups"][alias] == chat for alias, chat in groups.items()):
             return None
-        return {"groups": groups, "reader": config["reader"], "remoteTools": tools}
+        return {"groups": groups, "reader": config["reader"], "remoteTools": tools,
+                "allowRemoteContent": options.get("allowRemoteContent") is True}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 

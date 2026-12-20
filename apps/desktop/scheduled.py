@@ -46,7 +46,16 @@ def _run(path, now, runner, status, cloud):
         return {"status": "quiet"}, 0
     if status and not state.exists():
         return {"status": "never"}, 0
-    keys = [hashlib.sha256(raw + b"\0" + name.encode()).hexdigest() for name in groups]
+    # Keep preview and production coverage independent. An optional account
+    # namespace distinguishes profiles sharing the same config path.
+    mode = config.get("syncMode") or "audit"
+    def coverage_key(chat):
+        scope = ["v2", config.get("accountId"), chat, mode,
+                 config.get("confirmProductionWrite") is True, config.get("projects")]
+        return hashlib.sha256(json.dumps(scope, separators=(",", ":")).encode()).hexdigest()
+
+    keys = [coverage_key(chat) for chat in groups.values()]
+    legacy = [hashlib.sha256(raw + b"\0" + name.encode()).hexdigest() for name in groups]
     source = state.as_uri() + "?mode=ro" if status else state
     with closing(sqlite3.connect(source, timeout=2 if status else 0, uri=status)) as db, db:
         db.execute("BEGIN" if status else "BEGIN IMMEDIATE")
@@ -54,15 +63,31 @@ def _run(path, now, runner, status, cloud):
             db.execute("""CREATE TABLE IF NOT EXISTS coverage (
             key TEXT PRIMARY KEY, until_ts INTEGER, attempted INTEGER,
             result TEXT, candidates INTEGER, review INTEGER)""")
-        previous = [db.execute("SELECT until_ts, attempted, result, candidates, review FROM coverage WHERE key=?",
-                               (k,)).fetchone() for k in keys]
+            db.execute("CREATE TABLE IF NOT EXISTS slot_options (key TEXT PRIMARY KEY, voice INTEGER)")
+            db.execute("CREATE TABLE IF NOT EXISTS outcomes (key TEXT PRIMARY KEY, summary TEXT)")
+        voice = int(config.get("transcribeVoice") is True)
+
+        def previous_row(key, old):
+            sql = "SELECT until_ts, attempted, result, candidates, review FROM coverage WHERE key=?"
+            row = db.execute(sql, (key,)).fetchone()
+            if row is None:
+                row = db.execute(sql, (old,)).fetchone()
+                if row and not status:
+                    db.execute("INSERT OR IGNORE INTO coverage VALUES (?,?,?,?,?,?)", (key, *row))
+            return row
+        previous = [previous_row(k, old) for k, old in zip(keys, legacy)]
         if status:
             fields = ("through", "attempted", "result", "candidates", "review")
             history = []
-            for row in previous:
+            has_summary = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='outcomes'").fetchone()
+            for key, row in zip(keys, previous):
                 entry = dict(zip(fields, row)) if row else {"result": "never"}
                 if entry["result"] == "failed":
                     entry["retry_anchor"] = entry.pop("through")
+                if has_summary:
+                    detail = db.execute("SELECT summary FROM outcomes WHERE key=?", (key,)).fetchone()
+                    if detail:
+                        entry.update(json.loads(detail[0]))
                 history.append(entry)
             return {"groups": history}, 0
         jobs = {}
@@ -71,7 +96,9 @@ def _run(path, now, runner, status, cloud):
             if row and row[0] > now:
                 raise ValueError("clock moved backwards")
             if row and row[2] == "ok" and row[1] // SLOT == now // SLOT:
-                continue
+                options = db.execute("SELECT voice FROM slot_options WHERE key=?", (keys[i],)).fetchone()
+                if options == (voice,):
+                    continue
             last = row[0] if row else now - 3 * DAY + 3600
             end = min(now, last + 6 * DAY)
             hours = min(168, (end - last + 3600 + 3599) // 3600)
@@ -109,6 +136,9 @@ def _run(path, now, runner, status, cloud):
                 db.execute("INSERT OR REPLACE INTO coverage VALUES (?,?,?,?,?,?)",
                            (keys[i], end if ok else last, now, label,
                             result.get("candidates") if ok else None, result.get("review") if ok else None))
+                db.execute("INSERT OR REPLACE INTO slot_options VALUES (?,?)", (keys[i], voice))
+                summary = {"lastAttempt": result["status"], "reviewReasons": result.get("reviewReasons", {})}
+                db.execute("INSERT OR REPLACE INTO outcomes VALUES (?,?)", (keys[i], json.dumps(summary)))
                 if names[i] in named:
                     cloud.groups.append({"alias":names[i],"status":label,
                         "candidates":result.get("candidates",0) if ok else 0,
