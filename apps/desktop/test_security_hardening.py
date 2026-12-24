@@ -1,4 +1,5 @@
 """Regression tests for desktop security, sync timezone, locking, and web_console hardening."""
+from contextlib import closing
 import http.client
 import json
 import os
@@ -102,7 +103,7 @@ class DesktopSecurityHardeningTests(unittest.TestCase):
                 DedupStore(link)
 
             store = DedupStore(real)
-            with sqlite3.connect(store.db_path) as db:
+            with closing(sqlite3.connect(store.db_path)) as db:
                 mode = db.execute("PRAGMA journal_mode").fetchone()[0]
             self.assertEqual(mode.lower(), "wal")
 

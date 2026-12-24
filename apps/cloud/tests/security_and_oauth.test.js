@@ -5,14 +5,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { handleRequest, handleScheduled, sha256Hex } from "../src/index.js";
 
 async function loadSharedOAuth() {
-  try {
-    return await import("../src/shared-oauth/entry.mjs");
-  } catch (err) {
-    if (err?.code !== "ERR_MODULE_NOT_FOUND") throw err;
-    const src = readFileSync(new URL("../src/shared-oauth/entry.mjs", import.meta.url), "utf8")
-      .replace(/^import OAuthProvider from "@cloudflare\/workers-oauth-provider";\n/, "class OAuthProvider {}\n");
-    return await import("data:text/javascript;base64," + Buffer.from(src, "utf8").toString("base64"));
-  }
+  const src = readFileSync(new URL("../src/shared-oauth/entry.mjs", import.meta.url), "utf8")
+    .replace(/^import OAuthProvider from "@cloudflare\/workers-oauth-provider";\n/, "class OAuthProvider {}\n");
+  return await import("data:text/javascript;base64," + Buffer.from(src, "utf8").toString("base64"));
 }
 const { validRedirect, createUnifiedEntry } = await loadSharedOAuth();
 
