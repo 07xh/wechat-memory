@@ -34,6 +34,8 @@ class DedupStore:
 
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
+        if self.db_path.is_symlink():
+            raise ValueError("去重库不能是符号链接")
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
@@ -42,6 +44,7 @@ class DedupStore:
 
     def _init_schema(self) -> None:
         with closing(self._connect()) as db, db:
+            db.execute("PRAGMA journal_mode=WAL")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS synced_tasks (
                     source_key TEXT PRIMARY KEY,

@@ -26,8 +26,24 @@ def format_due_iso(deadline: dict | None) -> str | None:
 def _date_prefix(value: str | None) -> str:
     if not isinstance(value, str):
         return ""
-    part = value.strip()[:10]
-    return part if re.fullmatch(r"\d{4}-\d{2}-\d{2}", part) else ""
+    raw = value.strip()
+    if not raw:
+        return ""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        return raw
+    # Normalize compact offsets like +0000 / -0500 and trailing Z for ISO-8601 parsing
+    iso = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    m = re.search(r"([+-])(\d{2})(\d{2})$", iso)
+    if m:
+        iso = f"{iso[:m.start()]}{m.group(1)}{m.group(2)}:{m.group(3)}"
+    try:
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(TZ)
+        return dt.strftime("%Y-%m-%d")
+    except ValueError:
+        part = raw[:10]
+        return part if re.fullmatch(r"\d{4}-\d{2}-\d{2}", part) else ""
 
 
 def match_candidate(
@@ -82,7 +98,7 @@ def match_candidate(
     if action != "create" or candidate.get("status") == "review" or candidate.get("manualReview"):
         return dict(decision="manual_review", reason=candidate.get("reviewReason") or f"action_{action}",
                     source_key=source_key, task_key=task_key)
-    if allowed_senders and str(candidate.get("sender") or "").strip() not in allowed_senders:
+    if allowed_senders is not None and str(candidate.get("sender") or "").strip() not in allowed_senders:
         return dict(decision="manual_review", reason="sender_not_whitelisted",
                     source_key=source_key, task_key=task_key)
 

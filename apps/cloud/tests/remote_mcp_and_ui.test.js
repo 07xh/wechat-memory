@@ -30,6 +30,19 @@ class QueryFakeDB {
               const row = db.devices.get(values[0]);
               return row && !row.revoked_at ? { id: row.id } : null;
             }
+            if (sql.includes("SELECT COUNT(*) AS cnt FROM remote_queries")) {
+              const [deviceId, nowIso] = values;
+              const cnt = [...db.queries.values()].filter(
+                (q) => q.device_id === deviceId && (q.status === "pending" || q.status === "claimed") && q.expires_at > nowIso
+              ).length;
+              return { cnt };
+            }
+            if (sql.includes("FROM remote_queries q LEFT JOIN devices d")) {
+              const row = db.queries.get(values[0]);
+              if (!row) return null;
+              const dev = db.devices.get(row.device_id);
+              return { ...structuredClone(row), revoked_at: dev ? dev.revoked_at : null };
+            }
             if (sql.includes("FROM remote_queries WHERE id = ?")) {
               return structuredClone(db.queries.get(values[0]) || null);
             }
@@ -54,6 +67,9 @@ class QueryFakeDB {
                 results.push({ device_id: devId, names_json: row.names_json, updated_at: row.updated_at });
               }
               return { results };
+            }
+            if (sql.includes("FROM devices WHERE revoked_at IS NULL ORDER BY")) {
+              return { results: [...db.devices.values()].filter((d) => !d.revoked_at) };
             }
             if (sql.includes("FROM devices ORDER BY")) {
               return { results: [...db.devices.values()] };
@@ -189,7 +205,7 @@ test("remote MCP supports initialize, tools/list, submit, device claim/complete,
     revoked_at: null,
   });
   db.policy.set(deviceId, { tools: JSON.stringify(["group_stats", "recent_messages", "search_messages"]) });
-  const env = { DB: db, ADMIN_API_TOKEN: adminToken };
+  const env = { DB: db, ADMIN_API_TOKEN: adminToken, MCP_API_TOKEN: adminToken };
 
   const mcpCall = async (payload) => {
     const res = await worker.fetch(new Request("https://example.test/mcp", {
@@ -278,7 +294,7 @@ test("E2E: remote MCP -> Cloud Worker -> Python remote_worker.py -> demo_provide
     revoked_at: null,
   });
   db.policy.set(deviceId, { tools: JSON.stringify(["group_stats", "recent_messages", "search_messages"]) });
-  const env = { DB: db, ADMIN_API_TOKEN: adminToken };
+  const env = { DB: db, ADMIN_API_TOKEN: adminToken, MCP_API_TOKEN: adminToken };
 
   const server = http.createServer(async (req, res) => {
     const chunks = [];
@@ -459,7 +475,7 @@ test("remote query params and results are scrubbed after read and purged by sche
     revoked_at: null,
   });
   db.policy.set(deviceId, { tools: JSON.stringify(["group_stats", "recent_messages", "search_messages"]) });
-  const env = { DB: db, ADMIN_API_TOKEN: adminToken };
+  const env = { DB: db, ADMIN_API_TOKEN: adminToken, MCP_API_TOKEN: adminToken };
 
   const mcp = async (payload) => {
     const r = await worker.fetch(new Request("https://example.test/mcp", {
@@ -526,7 +542,7 @@ test("remote MCP exposes memory_list_groups with alias-to-name directory for act
   db.devices.set(revokedId, { id: revokedId, name: "old-pc", token_hash: "h2", created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), revoked_at: new Date().toISOString() });
   db.groupNames.set(activeId, { names_json: JSON.stringify([{ alias: "g1", name: "通知群" }, { alias: "g2", name: "2026110班" }]), updated_at: new Date().toISOString() });
   db.groupNames.set(revokedId, { names_json: JSON.stringify([{ alias: "g9", name: "已吊销群" }]), updated_at: new Date().toISOString() });
-  const env = { DB: db, ADMIN_API_TOKEN: adminToken };
+  const env = { DB: db, ADMIN_API_TOKEN: adminToken, MCP_API_TOKEN: adminToken };
 
   const mcpCall = async (payload) => {
     const res = await worker.fetch(new Request("https://example.test/mcp", {

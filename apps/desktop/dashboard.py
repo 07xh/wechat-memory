@@ -20,8 +20,8 @@ def render(names, history, now):
         lines.append(
             f"""<tr><th scope="row">{escape(name)}</th><td><span class="pill {state}">{label}</span></td>
 <td class="mono">{stamp(item.get('attempted'))}</td><td class="mono">{stamp(item.get('through'))}</td>
-<td class="mono">{item.get('candidates', '—') if item.get('candidates') is not None else '—'}</td>
-<td class="mono">{item.get('review') if item.get('review') is not None else '—'}</td></tr>"""
+<td class="mono">{escape(str(item.get('candidates'))) if item.get('candidates') is not None else '—'}</td>
+<td class="mono">{escape(str(item.get('review'))) if item.get('review') is not None else '—'}</td></tr>"""
         )
     cards = "".join(
         f'<section class="kpi {state}"><span>{title}</span><b>{sum(r["result"] == state for r in history)}</b></section>'

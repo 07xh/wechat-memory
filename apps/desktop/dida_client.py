@@ -176,19 +176,19 @@ class DidaHttpClient:
             method="POST",
         )
         try:
-            resp = self.opener.open(req, timeout=self.timeout)
+            with self.opener.open(req, timeout=self.timeout) as resp:
+                sid = resp.headers.get("MCP-Session-Id")
+                if sid:
+                    self.session_id = sid
+                if notification:
+                    return None
+                body = _parse_http_mcp(resp)
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
                 raise DidaError("滴答 MCP 认证失败，请检查令牌") from None
             raise DidaError(f"滴答 MCP HTTP 错误: {exc.code}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise DidaError(f"滴答 MCP 网络连接失败: {type(exc).__name__}") from None
-        sid = resp.headers.get("MCP-Session-Id")
-        if sid:
-            self.session_id = sid
-        if notification:
-            return None
-        body = _parse_http_mcp(resp)
         if not isinstance(body, dict) or "error" in body or "result" not in body:
             raise DidaError("滴答 MCP 响应异常")
         return body["result"]

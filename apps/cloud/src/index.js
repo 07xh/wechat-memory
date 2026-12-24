@@ -76,6 +76,18 @@ export async function sha256Hex(value) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+async function timingSafeEqualHash(left, right) {
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(String(left))),
+    crypto.subtle.digest("SHA-256", encoder.encode(String(right))),
+  ]);
+  const av = new Uint8Array(a);
+  const bv = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < av.length; i += 1) diff |= av[i] ^ bv[i];
+  return diff === 0;
+}
+
 function base64url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -102,9 +114,37 @@ async function readJson(request) {
   if (Number(request.headers.get("Content-Length") || 0) > MAX_JSON_BYTES) {
     throw new HttpError(413, "body_too_large", "The request body exceeds the allowed size.");
   }
-  const raw = await request.text();
-  if (encoder.encode(raw).byteLength > MAX_JSON_BYTES) {
-    throw new HttpError(413, "body_too_large", "The request body exceeds the allowed size.");
+  let raw;
+  if (request.body && typeof request.body.getReader === "function") {
+    const reader = request.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_JSON_BYTES) {
+          await reader.cancel();
+          throw new HttpError(413, "body_too_large", "The request body exceeds the allowed size.");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    raw = new TextDecoder().decode(merged);
+  } else {
+    raw = await request.text();
+    if (encoder.encode(raw).byteLength > MAX_JSON_BYTES) {
+      throw new HttpError(413, "body_too_large", "The request body exceeds the allowed size.");
+    }
   }
   try {
     const body = JSON.parse(raw);
@@ -178,7 +218,7 @@ async function requireAdmin(request, env) {
     throw new HttpError(503, "admin_not_configured", "The administrator credential is not configured.");
   }
   if (request.headers.has("Authorization")) {
-    if (constantTimeEqual(bearer(request), env.ADMIN_API_TOKEN)) return;
+    if (await timingSafeEqualHash(bearer(request), env.ADMIN_API_TOKEN)) return;
   } else {
     const value = consoleCookie(request);
     if (/^[A-Za-z0-9_-]{43}$/.test(value || "")) {
@@ -214,13 +254,16 @@ async function consoleAuth(request, env, requestId, action) {
     await db.prepare("DELETE FROM wm_console_auth WHERE expires<=?").bind(Date.now()).run();
     await db.prepare("INSERT INTO wm_console_auth VALUES(?, 'ticket', ?, ?)")
       .bind(await consoleDigest(env, "ticket", ticket), device.id, Date.now()+60000).run();
+    await audit(db, "device", device.id, "console.ticket_issued", "device", device.id);
     return json(request, env, requestId, {ok:true,ticket});
   }
   requireConsoleOrigin(request);
   const old = consoleCookie(request);
   async function revoke() {
-    if (old) await db.prepare("DELETE FROM wm_console_auth WHERE digest=? AND kind='session'")
-      .bind(await consoleDigest(env, "session", old)).run();
+    if (old && /^[A-Za-z0-9_-]{43}$/.test(old)) {
+      await db.prepare("DELETE FROM wm_console_auth WHERE digest=? AND kind='session'")
+        .bind(await consoleDigest(env, "session", old)).run();
+    }
   }
   if (action === "logout") {
     await revoke();
@@ -247,15 +290,16 @@ async function consoleAuth(request, env, requestId, action) {
   await db.prepare("DELETE FROM wm_console_auth WHERE expires<=?").bind(Date.now()).run();
   await db.prepare("INSERT INTO wm_console_auth VALUES(?, 'session', ?, ?)")
     .bind(await consoleDigest(env,"session",secret),deviceId,Date.now()+REMEMBER_SECONDS*1000).run();
+  await audit(db, "admin", deviceId || "owner", "console.login", "console", deviceId || "manual");
   return reply(secret, REMEMBER_SECONDS);
 }
 
 async function requireMcpAuth(request, env) {
-  const expected = env.MCP_API_TOKEN || env.ADMIN_API_TOKEN;
+  const expected = env.MCP_API_TOKEN;
   if (!expected) {
     throw new HttpError(503, "mcp_not_configured", "The MCP credential is not configured.");
   }
-  if (!constantTimeEqual(bearer(request), expected)) {
+  if (!(await timingSafeEqualHash(bearer(request), expected))) {
     throw new HttpError(401, "unauthorized", "The MCP credential is invalid.");
   }
 }
@@ -469,7 +513,14 @@ async function groupNames(request, env, requestId) {
   const rows = await dbFor(env).prepare("SELECT device_id,names_json FROM wm_group_names " +
     "JOIN devices ON devices.id=wm_group_names.device_id WHERE revoked_at IS NULL LIMIT ?").bind(100).all();
   return json(request,env,requestId,{ok:true,directory:Object.fromEntries(
-    rows.results.map(r=>[r.device_id,JSON.parse(r.names_json)]))});
+    (rows.results || []).map(r => {
+      try {
+        const parsed = JSON.parse(r.names_json);
+        return [r.device_id, Array.isArray(parsed) ? parsed : []];
+      } catch {
+        return [r.device_id, []];
+      }
+    }))});
 }
 
 async function finishSyncRun(request, env, requestId, runId) {
@@ -545,19 +596,33 @@ async function policyRoute(request,env,requestId) {
   const id=mine ? (await requireDevice(request,env)).id : new URL(request.url).searchParams.get("device");
   if (!id || !await db.prepare("SELECT id FROM devices WHERE id=? AND revoked_at IS NULL").bind(id).first()) throw new HttpError(404,"unknown_device","设备未绑定");
   if(request.method==="POST" && !mine){
-    const {tools}=await readJson(request);
+    const body = await readJson(request);
+    assertOnlyKeys(body, ["tools"]);
+    const { tools } = body;
     if(!Array.isArray(tools)||tools.length>3||tools.some(t=>!ALLOWED_REMOTE_TOOLS.has(t)))throw new HttpError(400,"invalid_tools","仅支持三项只读功能");
-    await db.prepare("INSERT INTO wm_query_policy(device_id,tools) VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET tools=excluded.tools").bind(id,JSON.stringify([...new Set(tools)])).run();
+    const uniqueTools = [...new Set(tools)];
+    const nowIso = new Date().toISOString();
+    const statements = [
+      db.prepare("INSERT INTO wm_query_policy(device_id,tools) VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET tools=excluded.tools")
+        .bind(id, JSON.stringify(uniqueTools)),
+    ];
     // Disable previously queued work and discard undelivered results immediately.
     for (const tool of ALLOWED_REMOTE_TOOLS) {
-      if (tools.includes(tool)) continue;
-      await db.prepare(
-        "UPDATE remote_queries SET status='cancelled', params_json='{}', result_json=NULL, " +
-        "error_code='disabled', completed_at=? WHERE device_id=? AND tool_name=? " +
-        "AND (status IN ('pending','claimed') OR (status='completed' AND result_json IS NOT NULL))"
-      ).bind(new Date().toISOString(), id, tool).run();
+      if (uniqueTools.includes(tool)) continue;
+      statements.push(
+        db.prepare(
+          "UPDATE remote_queries SET status='cancelled', params_json='{}', result_json=NULL, " +
+          "error_code='disabled', completed_at=? WHERE device_id=? AND tool_name=? " +
+          "AND (status IN ('pending','claimed') OR (status='completed' AND result_json IS NOT NULL))"
+        ).bind(nowIso, id, tool)
+      );
     }
-    await audit(db,"admin","owner","remote.tools_updated","device",id,{tools});
+    if (typeof db.batch === "function") {
+      await db.batch(statements);
+    } else {
+      for (const stmt of statements) await stmt.run();
+    }
+    await audit(db,"admin","owner","remote.tools_updated","device",id,{tools:uniqueTools});
   }
   return json(request,env,requestId,{ok:true,device:id,tools:await remotePolicy(db,id)});
 }
@@ -713,6 +778,9 @@ export async function handleRequest(request, env) {
     const status = knownError ? error.status : 500;
     const code = knownError ? error.code : "internal_error";
     const message = knownError ? error.message : "The request could not be completed.";
+    if (!knownError) {
+      console.error("[wechat-cloud] unhandled error", requestId, error);
+    }
     return json(request, env, requestId, { ok: false, error: { code, message } }, status);
   }
 }
@@ -720,6 +788,14 @@ export async function handleRequest(request, env) {
 export async function handleScheduled(_event, env) {
   if (!env.DB) return;
   await purgeExpiredQueries(env.DB);
+  const nowMs = Date.now();
+  const cutoffIso = new Date(nowMs - 7 * 86400 * 1000).toISOString();
+  try {
+    await env.DB.prepare("DELETE FROM wm_console_auth WHERE expires <= ?").bind(nowMs).run();
+  } catch {}
+  try {
+    await env.DB.prepare("DELETE FROM pairing_codes WHERE expires_at <= ?").bind(cutoffIso).run();
+  } catch {}
 }
 
 export default { fetch: handleRequest, scheduled: handleScheduled };

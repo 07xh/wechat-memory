@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/index.js && node --check tests/worker.test.js && node --check src/production-entry.mjs && node --check src/shared-oauth/entry.mjs"
+    "check": "node --check src/index.js && node --check src/control.js && node --check src/remote_mcp.js && node --check src/web_ui.js && node --check src/production-entry.mjs && node --check src/shared-oauth/entry.mjs && node --check tests/worker.test.js"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2"
