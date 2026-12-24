@@ -114,11 +114,13 @@ def offline_ocr_image(image_path: Path) -> dict:
         lines = [item[1] for item in (result or []) if len(item) >= 2 and isinstance(item[1], str)]
         return {"ok": True, "engine": "rapidocr", "text": redact_message("\n".join(lines), 4000)}
     if engine == "tesseract":
+        from connect import sanitized_env
         def local(*args):
             try:
                 return subprocess.run([shutil.which("tesseract"), *args], check=True, timeout=30,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("utf-8")
+                                      env=sanitized_env(),
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("utf-8", errors="replace")
             except (OSError, subprocess.SubprocessError) as exc:
                 raise ValueError("本机 OCR 未完成") from exc
         installed = set(local("--list-langs").splitlines())

@@ -171,7 +171,7 @@ def execute(config, args):
                 dedup,
                 dry_run=not write_live,
                 now=int(time.time()),
-                allowed_senders=allowed_senders or None,
+                allowed_senders=allowed_senders,
             )
             sync_result["recovered"] = recovered
             if len(owners) != len(sync_result["items"]):

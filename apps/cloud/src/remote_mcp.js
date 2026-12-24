@@ -126,9 +126,9 @@ export async function handleMcpRpc(db, body, auditFn) {
     let data;
     if (name === "memory_list_devices") {
       const { results } = await db.prepare(
-        "SELECT id, name, created_at, last_seen_at, revoked_at FROM devices ORDER BY created_at DESC LIMIT 50"
+        "SELECT id, name, created_at, last_seen_at, revoked_at FROM devices WHERE revoked_at IS NULL ORDER BY created_at DESC LIMIT 50"
       ).bind().all();
-      data = { devices: (results || []).filter((d) => !d.revoked_at) };
+      data = { devices: results || [] };
     } else if (name === "memory_list_groups") {
       const deviceId = typeof args.device_id === "string" ? args.device_id.trim() : "";
       const query = deviceId
@@ -187,13 +187,19 @@ export async function handleMcpRpc(db, body, auditFn) {
       }
       const groupAlias = String(args.group_alias || "").trim();
       const deviceId = String(args.device_id || "").trim();
-      if (!deviceId || !groupAlias || groupAlias.length > 64) {
+      if (!deviceId || !/^[a-zA-Z0-9_-]{1,64}$/.test(groupAlias)) {
         throw new Error("Invalid device_id or group_alias");
       }
       const dev = await db.prepare("SELECT id FROM devices WHERE id = ? AND revoked_at IS NULL").bind(deviceId).first();
       if (!dev) throw new Error("Device not found or revoked");
 
       if (!(await remotePolicy(db,deviceId)).includes(args.tool)) throw new Error("该工具已关闭，请先在远程查询页开启");
+      const activeRow = await db.prepare(
+        "SELECT COUNT(*) AS cnt FROM remote_queries WHERE device_id = ? AND status IN ('pending', 'claimed') AND expires_at > ?"
+      ).bind(deviceId, nowIso).first();
+      if ((activeRow?.cnt ?? 0) >= 20) {
+        throw new Error("Too many pending queries for this device");
+      }
       if (args.hours !== undefined && (!Number.isInteger(args.hours) || args.hours < 1 || args.hours > 168)) {
         throw new Error("Invalid hours");
       }
@@ -226,18 +232,21 @@ export async function handleMcpRpc(db, body, auditFn) {
     } else if (name === "memory_get_query_result") {
       const qid = String(args.query_id || "").trim();
       const row = await db.prepare(
-        "SELECT id, device_id, tool_name, status, result_json, error_code, created_at, expires_at, completed_at FROM remote_queries WHERE id = ?"
+        "SELECT q.id, q.device_id, q.tool_name, q.status, q.result_json, q.error_code, q.created_at, q.expires_at, q.completed_at, d.revoked_at " +
+        "FROM remote_queries q LEFT JOIN devices d ON d.id = q.device_id WHERE q.id = ?"
       ).bind(qid).first();
-      if (!row) throw new Error("Query not found");
+      if (!row || row.revoked_at) throw new Error("Query not found");
       let status = row.status;
       if (row.expires_at <= nowIso) {
-        status = "expired";
+        if (status === "pending" || status === "claimed") {
+          status = "expired";
+        }
         await db.prepare(
-          "UPDATE remote_queries SET status = 'expired', params_json = '{}', result_json = NULL WHERE id = ?"
+          "UPDATE remote_queries SET status = CASE WHEN status IN ('pending', 'claimed') THEN 'expired' ELSE status END, params_json = '{}', result_json = NULL WHERE id = ?"
         ).bind(qid).run();
       }
       let parsedResult = null;
-      if (status === "completed" && row.result_json) {
+      if (status === "completed" && row.result_json && row.expires_at > nowIso) {
         // Concurrent pollers must not both consume a single-use result.
         const consumed = await db.prepare(
           "UPDATE remote_queries SET params_json = '{}', result_json = NULL " +
@@ -256,11 +265,14 @@ export async function handleMcpRpc(db, body, auditFn) {
       };
     } else if (name === "memory_cancel_query") {
       const qid = String(args.query_id || "").trim();
+      if (!/^q_[0-9a-f]{32}$/.test(qid)) throw new Error("Invalid query_id");
       const res = await db.prepare(
         "UPDATE remote_queries SET status = 'cancelled', params_json = '{}', result_json = NULL, completed_at = ? WHERE id = ? AND status IN ('pending', 'claimed') AND expires_at > ?"
       ).bind(nowIso, qid, nowIso).run();
       const cancelled = (res?.meta?.changes ?? 0) === 1;
-      await auditFn(db, "admin", "remote_client", "remote_query.cancelled", "query", qid, { cancelled });
+      if (cancelled) {
+        await auditFn(db, "admin", "remote_client", "remote_query.cancelled", "query", qid, { cancelled });
+      }
       data = { query_id: qid, cancelled };
     } else {
       throw new Error(`Unknown tool: ${name}`);
@@ -281,44 +293,58 @@ export async function claimPendingQuery(db, deviceId) {
   const nowIso = new Date().toISOString();
   // Avoid a write statement on every idle poll. Check both unfinished states
   // so expiry still clears abandoned claimed queries when no work is queued.
-  const row = await db.prepare(
+  const first = await db.prepare(
     "SELECT pending.*, expiry.stale FROM " +
     "(SELECT EXISTS(SELECT 1 FROM remote_queries WHERE device_id=? AND status IN ('pending','claimed') AND expires_at<=?) AS stale) AS expiry " +
     "LEFT JOIN (SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id=? AND status='pending' AND expires_at>? ORDER BY created_at, id LIMIT 1) AS pending ON 1=1"
   ).bind(deviceId, nowIso, deviceId, nowIso).first();
-  if (row?.stale) {
+  if (first?.stale) {
     await db.prepare(
       "UPDATE remote_queries SET status = 'expired', params_json = '{}', result_json = NULL, error_code = CASE WHEN status = 'pending' THEN 'claim_timeout' ELSE 'execution_timeout' END WHERE device_id = ? AND status IN ('pending', 'claimed') AND expires_at <= ?"
     ).bind(deviceId, nowIso).run();
   }
-  if (!row?.id) return { query: null };
-  if (!(await remotePolicy(db, deviceId)).includes(row.tool_name)) {
-    await db.prepare(
-      "UPDATE remote_queries SET status = 'cancelled', params_json = '{}', result_json = NULL WHERE id = ? AND status = 'pending'"
-    ).bind(row.id).run();
-    return { query: null };
+  let row = first?.id ? first : null;
+  const allowedTools = row ? await remotePolicy(db, deviceId) : [];
+  for (let attempts = 0; row && attempts < 10; attempts += 1) {
+    if (!allowedTools.includes(row.tool_name)) {
+      await db.prepare(
+        "UPDATE remote_queries SET status = 'cancelled', params_json = '{}', result_json = NULL, error_code = 'disabled', completed_at = ? WHERE id = ? AND status = 'pending'"
+      ).bind(nowIso, row.id).run();
+      row = await db.prepare(
+        "SELECT id, tool_name, params_json, expires_at FROM remote_queries WHERE device_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at, id LIMIT 1"
+      ).bind(deviceId, nowIso).first();
+      continue;
+    }
+    const claim = await db.prepare(
+      "UPDATE remote_queries SET status = 'claimed', claimed_at = ? WHERE id = ? AND status = 'pending' AND expires_at > ?"
+    ).bind(nowIso, row.id, new Date().toISOString()).run();
+    if (claim?.meta?.changes !== 1) return { query: null };
+    return {
+      query: {
+        id: row.id,
+        tool: row.tool_name,
+        params: JSON.parse(row.params_json),
+        expires_at: row.expires_at,
+      },
+    };
   }
-  const claim = await db.prepare(
-    "UPDATE remote_queries SET status = 'claimed', claimed_at = ? WHERE id = ? AND status = 'pending' AND expires_at > ?"
-  ).bind(nowIso, row.id, new Date().toISOString()).run();
-  if (claim?.meta?.changes !== 1) return { query: null };
-  return {
-    query: {
-      id: row.id,
-      tool: row.tool_name,
-      params: JSON.parse(row.params_json),
-      expires_at: row.expires_at,
-    },
-  };
+  return { query: null };
 }
 
 export async function completeQuery(db, deviceId, queryId, body, auditFn) {
   const nowIso = new Date().toISOString();
-  if (!body || typeof body !== "object" || typeof body.ok !== "boolean") {
+  if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.ok !== "boolean") {
     throw remoteError(400, "invalid_completion_payload", "Completion payload must include boolean ok.");
   }
+  const allowedKeys = new Set(["ok", "result", "errorCode"]);
+  if (Object.keys(body).some((k) => !allowedKeys.has(k))) {
+    throw remoteError(400, "invalid_completion_payload", "Completion payload contains unexpected fields.");
+  }
   const pending = await db.prepare("SELECT tool_name FROM remote_queries WHERE device_id=? AND id=?").bind(deviceId, queryId).first();
-  if (!pending || !(await remotePolicy(db, deviceId)).includes(pending.tool_name)) {
+  if (!pending) {
+    return { ok: false, status: "rejected" };
+  }
+  if (!(await remotePolicy(db, deviceId)).includes(pending.tool_name)) {
     body = { ok: false, errorCode: "disabled" };
   }
   const status = body.ok ? "completed" : "failed";
@@ -326,18 +352,32 @@ export async function completeQuery(db, deviceId, queryId, body, auditFn) {
   if (serialized && new TextEncoder().encode(serialized).byteLength > MAX_RESULT_BYTES) {
     throw remoteError(413, "result_too_large", "The remote query result exceeds the allowed size.");
   }
-  const errCode = !body.ok && typeof body.errorCode === "string" ? body.errorCode.slice(0, 64) : null;
+  let errCode = null;
+  if (!body.ok && body.errorCode !== undefined && body.errorCode !== null) {
+    if (typeof body.errorCode !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(body.errorCode)) {
+      throw remoteError(400, "invalid_error_code", "errorCode must be a short machine-readable code.");
+    }
+    errCode = body.errorCode.slice(0, 64);
+  }
   const res = await db.prepare(
     "UPDATE remote_queries SET status = ?, params_json = '{}', result_json = ?, error_code = ?, completed_at = ? WHERE id = ? AND device_id = ? AND status = 'claimed' AND expires_at > ?"
   ).bind(status, serialized, errCode, nowIso, queryId, deviceId, nowIso).run();
   const updated = (res?.meta?.changes ?? 0) === 1;
-  await auditFn(db, "device", deviceId, "remote_query.completed", "query", queryId, { status, updated });
+  if (updated) {
+    await auditFn(db, "device", deviceId, "remote_query.completed", "query", queryId, { status, updated });
+  }
   return { ok: updated, status: updated ? status : "rejected" };
 }
 
 export async function remotePolicy(db, id) {
   const row = await db.prepare("SELECT tools FROM wm_query_policy WHERE device_id=?").bind(id).first();
-  return row ? JSON.parse(row.tools) : ["group_stats"];
+  if (!row) return ["group_stats"];
+  try {
+    const parsed = JSON.parse(row.tools);
+    return Array.isArray(parsed) ? parsed.filter((t) => ALLOWED_REMOTE_TOOLS.has(t)) : ["group_stats"];
+  } catch {
+    return ["group_stats"];
+  }
 }
 
 export async function purgeExpiredQueries(db, nowMs = Date.now()) {

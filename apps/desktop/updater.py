@@ -185,7 +185,7 @@ def main():
                 raise UpdateError("该版本已经安装。")
             if not key and len(history) < 2:
                 raise UpdateError("没有可回退的历史版本。")
-            return install.change(folder, root, rollback=key is None)
+            return install.change(folder, root, rollback=key is None, _locked=True)
 
     def finished(path):
         messagebox.showinfo("切换成功", "版本 " + path.parent.name[:12] + " 已就绪。请关闭工作台，再从安装目录打开 WeChatMemory.pyw。", parent=win)

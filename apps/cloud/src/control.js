@@ -214,6 +214,7 @@ export async function saveControl(db, id, input) {
       if (!changed(result)) fail("policy_changed", 409);
     }
     const current = await readControl(db, id);
+    if (!current) fail("device_not_managed", 404);
     return { control: ownerView(current), action: "control.run_requested" };
   }
 
@@ -229,6 +230,7 @@ export async function saveControl(db, id, input) {
   ).bind(JSON.stringify(policy), id, input.revision, row.groups_json).run();
   if (!changed(result)) fail("policy_changed", 409);
   const current = await readControl(db, id);
+  if (!current) fail("device_not_managed", 404);
   return { control: ownerView(current), action: "control.policy_updated" };
 }
 

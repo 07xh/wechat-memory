@@ -166,13 +166,20 @@ class StudioState:
         if self.busy:
             return {"ok": False, "error": "当前有操作正在运行，请稍候。"}
         try:
-            import tkinter as tk
-            from tkinter import filedialog
-            root = tk.Tk()
-            root.withdraw()
-            root.attributes("-topmost", True)
-            path = filedialog.askopenfilename(parent=root, filetypes=[("JSON", "*.json")])
-            root.destroy()
+            picker = (
+                "import tkinter as tk; from tkinter import filedialog; "
+                "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True); "
+                "p = filedialog.askopenfilename(parent=r, filetypes=[('JSON', '*.json')]); "
+                "r.destroy(); print(p or '')"
+            )
+            proc = subprocess.run(
+                [str(PYTHON), "-I", "-c", picker],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=120, creationflags=HIDDEN,
+            )
+            if proc.returncode != 0:
+                return {"ok": False, "error": "无法打开系统文件选择框。"}
+            path = proc.stdout.strip()
         except Exception:
             return {"ok": False, "error": "无法打开系统文件选择框。"}
         if not path:
@@ -184,7 +191,15 @@ class StudioState:
         self.refresh()
         return {"ok": True, "changed": True, "configName": self.config.name}
 
+    ALLOWED_COMMANDS = frozenset({
+        "demo", "check", "status", "Install", "Remove",
+        "preview", "audit", "plan", "messages", "older",
+        "search", "members", "stats", "search-groups", "next",
+    })
+
     def start_command(self, cmd, group="", keyword=""):
+        if not isinstance(cmd, str) or cmd not in self.ALLOWED_COMMANDS:
+            return {"ok": False, "error": "不支持的操作命令。"}
         with self.lock:
             if self.busy:
                 return {"ok": False, "error": "已有只读任务正在执行，请等待完成。"}
@@ -278,10 +293,12 @@ class StudioState:
 
     def _worker(self, args, cmd):
         try:
+            from connect import sanitized_env
+            env = sanitized_env() if cmd in ("Install", "Remove") else None
             with subprocess.Popen(
                 args, creationflags=HIDDEN, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf8", errors="replace",
+                text=True, encoding="utf8", errors="replace", env=env,
             ) as proc:
                 for line in proc.stdout:
                     if cmd in ("Install", "Remove"):
@@ -329,7 +346,12 @@ class StudioState:
 
             op = payload.get("op", "read")
             group_alias = payload.get("group", "")
-            days = int(payload.get("days", 1) or 1)
+            try:
+                days = int(payload.get("days", 1) or 1)
+            except (ValueError, TypeError):
+                return {"ok": False, "error": "天数格式无效。"}
+            if not 1 <= days <= 365:
+                return {"ok": False, "error": "天数范围无效（1-365）。"}
             kind_label = payload.get("kind", "全部")
             keyword = str(payload.get("keyword", "")).strip()
             row_idx = payload.get("rowIndex")
@@ -355,9 +377,13 @@ class StudioState:
                     if offset is None:
                         return {"ok": False, "error": "没有更早一页。关键词搜索最多显示上游返回的 30 条结果。"}
                 else:
-                    if row_idx is None or not (0 <= int(row_idx) < len(self._reader_state["rows"])):
+                    try:
+                        idx = int(row_idx)
+                    except (ValueError, TypeError):
                         return {"ok": False, "error": "请先选择一条消息。"}
-                    row = self._reader_state["rows"][int(row_idx)]
+                    if not (0 <= idx < len(self._reader_state["rows"])):
+                        return {"ok": False, "error": "请先选择一条消息。"}
+                    row = self._reader_state["rows"][idx]
                     if op == "file":
                         if row[2] != "file":
                             return {"ok": False, "error": "请选择文件消息。"}
@@ -1134,16 +1160,35 @@ def make_handler(studio, token):
             self.end_headers()
             self.wfile.write(body)
 
+        def _valid_host(self):
+            host = (self.headers.get("Host") or "").strip().lower()
+            port = self.server.server_address[1]
+            return host in (f"127.0.0.1:{port}", f"localhost:{port}")
+
         def _authed(self):
             got = self.headers.get("X-WM-Token", "")
             return bool(got) and hmac.compare_digest(got, token)
 
         def _read_json(self):
-            length = min(int(self.headers.get("Content-Length", "0") or 0), 65536)
+            raw_len = self.headers.get("Content-Length", "0") or "0"
+            try:
+                length = int(raw_len)
+            except ValueError as exc:
+                raise ValueError("invalid_content_length") from exc
+            if length < 0 or length > 65536:
+                raise ValueError("invalid_content_length")
             raw = self.rfile.read(length) if length else b"{}"
-            return json.loads(raw.decode("utf-8"))
+            try:
+                parsed = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError("invalid_json") from exc
+            if not isinstance(parsed, dict):
+                raise ValueError("invalid_json")
+            return parsed
 
         def do_GET(self):
+            if not self._valid_host():
+                return self._send(403, b'{"ok":false,"error":"forbidden_host"}')
             if self.path == "/" or self.path.startswith("/?"):
                 return self._send(200, html_bytes, "text/html; charset=utf-8")
             if self.path.startswith("/api/state"):
@@ -1160,6 +1205,8 @@ def make_handler(studio, token):
             self._send(404, b'{"ok":false,"error":"not_found"}')
 
         def do_POST(self):
+            if not self._valid_host():
+                return self._send(403, b'{"ok":false,"error":"forbidden_host"}')
             if self.path.startswith("/api/close"):
                 qtok = self.path.split("tok=", 1)[1].split("&", 1)[0] if "tok=" in self.path else ""
                 if qtok and hmac.compare_digest(qtok, token):
@@ -1169,7 +1216,10 @@ def make_handler(studio, token):
             if not self._authed():
                 return self._send(401, b'{"ok":false,"error":"unauthorized"}')
             studio.last_heartbeat = time.monotonic()
-            data = self._read_json()
+            try:
+                data = self._read_json()
+            except ValueError as exc:
+                return self._send(400, json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"))
             if self.path == "/api/verify":
                 studio.verify()
                 res = {"ok": True}

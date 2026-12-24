@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -11,6 +12,7 @@ import time
 from types import SimpleNamespace
 
 from connect import execute, TZ
+from service_manager import SingleInstanceGuard
 
 DAY = 86400
 SLOT = 900
@@ -56,27 +58,15 @@ def _run(path, now, runner, status, cloud):
 
     keys = [coverage_key(chat) for chat in groups.values()]
     legacy = [hashlib.sha256(raw + b"\0" + name.encode()).hexdigest() for name in groups]
-    source = state.as_uri() + "?mode=ro" if status else state
-    with closing(sqlite3.connect(source, timeout=2 if status else 0, uri=status)) as db, db:
-        db.execute("BEGIN" if status else "BEGIN IMMEDIATE")
-        if not status:
-            db.execute("""CREATE TABLE IF NOT EXISTS coverage (
-            key TEXT PRIMARY KEY, until_ts INTEGER, attempted INTEGER,
-            result TEXT, candidates INTEGER, review INTEGER)""")
-            db.execute("CREATE TABLE IF NOT EXISTS slot_options (key TEXT PRIMARY KEY, voice INTEGER)")
-            db.execute("CREATE TABLE IF NOT EXISTS outcomes (key TEXT PRIMARY KEY, summary TEXT)")
-        voice = int(config.get("transcribeVoice") is True)
-
-        def previous_row(key, old):
+    if status:
+        source = state.as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(source, timeout=2, uri=True)) as db, db:
+            db.execute("BEGIN")
             sql = "SELECT until_ts, attempted, result, candidates, review FROM coverage WHERE key=?"
-            row = db.execute(sql, (key,)).fetchone()
-            if row is None:
-                row = db.execute(sql, (old,)).fetchone()
-                if row and not status:
-                    db.execute("INSERT OR IGNORE INTO coverage VALUES (?,?,?,?,?,?)", (key, *row))
-            return row
-        previous = [previous_row(k, old) for k, old in zip(keys, legacy)]
-        if status:
+            previous = [
+                db.execute(sql, (k,)).fetchone() or db.execute(sql, (old,)).fetchone()
+                for k, old in zip(keys, legacy)
+            ]
             fields = ("through", "attempted", "result", "candidates", "review")
             history = []
             has_summary = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='outcomes'").fetchone()
@@ -90,27 +80,55 @@ def _run(path, now, runner, status, cloud):
                         entry.update(json.loads(detail[0]))
                 history.append(entry)
             return {"groups": history}, 0
-        jobs = {}
+
+    lock_path = path.with_suffix(path.suffix + ".audit.lock")
+    if lock_path.is_symlink():
+        raise ValueError
+    voice = int(config.get("transcribeVoice") is True)
+    with SingleInstanceGuard(lock_path):
+        # Short initial transaction: initialize WAL/schema, migrate legacy keys, compute jobs.
+        with closing(sqlite3.connect(state, timeout=5)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("""CREATE TABLE IF NOT EXISTS coverage (
+                key TEXT PRIMARY KEY, until_ts INTEGER, attempted INTEGER,
+                result TEXT, candidates INTEGER, review INTEGER)""")
+                db.execute("CREATE TABLE IF NOT EXISTS slot_options (key TEXT PRIMARY KEY, voice INTEGER)")
+                db.execute("CREATE TABLE IF NOT EXISTS outcomes (key TEXT PRIMARY KEY, summary TEXT)")
+
+                def previous_row(key, old):
+                    sql = "SELECT until_ts, attempted, result, candidates, review FROM coverage WHERE key=?"
+                    row = db.execute(sql, (key,)).fetchone()
+                    if row is None:
+                        row = db.execute(sql, (old,)).fetchone()
+                        if row:
+                            db.execute("INSERT OR IGNORE INTO coverage VALUES (?,?,?,?,?,?)", (key, *row))
+                    return row
+                previous = [previous_row(k, old) for k, old in zip(keys, legacy)]
+                jobs = {}
+                for i, row in enumerate(previous):
+                    if row and row[0] > now:
+                        raise ValueError("clock moved backwards")
+                    if row and row[2] == "ok" and row[1] // SLOT == now // SLOT:
+                        options = db.execute("SELECT voice FROM slot_options WHERE key=?", (keys[i],)).fetchone()
+                        if options == (voice,):
+                            continue
+                    last = row[0] if row else now - 3 * DAY + 3600
+                    end = min(now, last + 6 * DAY)
+                    hours = min(168, (end - last + 3600 + 3599) // 3600)
+                    # Recheck delayed desktop deliveries once after an overnight gap.
+                    if row and row[2] == "ok" and end == now and now - last >= 6 * 3600 and not voice:
+                        hours = max(hours, 24)
+                    jobs.setdefault((end, hours), []).append(i)
+
         outcomes = []
         candidates = review = 0
-        for i, row in enumerate(previous):
-            if row and row[0] > now:
-                raise ValueError("clock moved backwards")
-            if row and row[2] == "ok" and row[1] // SLOT == now // SLOT:
-                options = db.execute("SELECT voice FROM slot_options WHERE key=?", (keys[i],)).fetchone()
-                if options == (voice,):
-                    continue
-            last = row[0] if row else now - 3 * DAY + 3600
-            end = min(now, last + 6 * DAY)
-            hours = min(168, (end - last + 3600 + 3599) // 3600)
-            # Recheck delayed desktop deliveries once after an overnight gap.
-            if row and row[2] == "ok" and end == now and now - last >= 6 * 3600 and not voice:
-                hours = max(hours, 24)
-            jobs.setdefault((end, hours), []).append(i)
         names = list(groups)
         sync_mode = str(config.get("syncMode") or "audit")
         cmd_name = "sync" if sync_mode in ("sync_preview", "sync_live") else "audit"
-        if cmd_name == "audit" and not config.get("ticktick") and not config.get("didaTokenFile") and not config.get("useExistingDidaDpapi"):
+        if (cmd_name == "audit" and not config.get("ticktick") and not config.get("didaTokenFile")
+                and not config.get("useExistingDidaDpapi") and not os.environ.get("DIDA365_MCP_TOKEN", "").strip()):
             cmd_name = "preview"
         allow_write = sync_mode == "sync_live" and config.get("confirmProductionWrite") is True
         from group_names import labels
@@ -137,24 +155,27 @@ def _run(path, now, runner, status, cloud):
                     raise ValueError("未定位失败群，保留全部进度")
             except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
                 results = [{"status": "unavailable"} for _ in indexes]
-            for i, result in zip(indexes, results):
-                ok = result["status"] == "ok"
-                last = previous[i][0] if previous[i] else now - 3 * DAY + 3600
-                label = ("catching_up" if end < now else "ok") if ok else "failed"
-                db.execute("INSERT OR REPLACE INTO coverage VALUES (?,?,?,?,?,?)",
-                           (keys[i], end if ok else last, now, label,
-                            result.get("candidates") if ok else None, result.get("review") if ok else None))
-                db.execute("INSERT OR REPLACE INTO slot_options VALUES (?,?)", (keys[i], voice))
-                if ok:
-                    candidates += result.get("candidates", 0)
-                    review += result.get("review", 0)
-                summary = {"lastAttempt": result["status"], "reviewReasons": result.get("reviewReasons", {})}
-                db.execute("INSERT OR REPLACE INTO outcomes VALUES (?,?)", (keys[i], json.dumps(summary)))
-                if names[i] in named:
-                    cloud.groups.append({"alias":names[i],"status":label,
-                        "candidates":result.get("candidates",0) if ok else 0,
-                        "review":result.get("review",0) if ok else 0})
-                outcomes.append(label)
+            # Short per-batch write transaction so readers are never blocked across network/MCP I/O.
+            with closing(sqlite3.connect(state, timeout=5)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                for i, result in zip(indexes, results):
+                    ok = result["status"] == "ok"
+                    last = previous[i][0] if previous[i] else now - 3 * DAY + 3600
+                    label = ("catching_up" if end < now else "ok") if ok else "failed"
+                    db.execute("INSERT OR REPLACE INTO coverage VALUES (?,?,?,?,?,?)",
+                               (keys[i], end if ok else last, now, label,
+                                result.get("candidates") if ok else None, result.get("review") if ok else None))
+                    db.execute("INSERT OR REPLACE INTO slot_options VALUES (?,?)", (keys[i], voice))
+                    if ok:
+                        candidates += result.get("candidates", 0)
+                        review += result.get("review", 0)
+                    summary = {"lastAttempt": result["status"], "reviewReasons": result.get("reviewReasons", {})}
+                    db.execute("INSERT OR REPLACE INTO outcomes VALUES (?,?)", (keys[i], json.dumps(summary)))
+                    if names[i] in named:
+                        cloud.groups.append({"alias": names[i], "status": label,
+                            "candidates": result.get("candidates", 0) if ok else 0,
+                            "review": result.get("review", 0) if ok else 0})
+                    outcomes.append(label)
         failed = outcomes.count("failed")
         skipped = len(keys) - len(outcomes)
         label = ("failed" if failed == len(keys) else "partial" if failed else

@@ -53,12 +53,21 @@ class LocalClient:
             return
         self.closed = True
         self._requests.put(None)
-        if self.proc.poll() is None:
-            self.proc.kill()
-        self.proc.wait(timeout=5)
-        self._io.join(timeout=1)
-        self.proc.stdin.close()
-        self.proc.stdout.close()
+        try:
+            if self.proc.poll() is None:
+                self.proc.kill()
+            try:
+                self.proc.wait(timeout=5)
+            except Exception:
+                pass
+            self._io.join(timeout=1)
+        finally:
+            for stream in (self.proc.stdin, self.proc.stdout):
+                try:
+                    if stream:
+                        stream.close()
+                except OSError:
+                    pass
 
     def __exit__(self, *_):
         self.close()

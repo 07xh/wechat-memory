@@ -24,9 +24,57 @@ def check(folder):
     return sha256(raw).hexdigest()
 
 
+def _safe_env():
+    blocked = ("TOKEN", "SECRET", "KEY", "PASSWORD", "COOKIE", "AUTH", "CREDENTIAL", "DPAPI")
+    env = {}
+    for k, v in os.environ.items():
+        up = k.upper()
+        if up.startswith(("WECHAT_", "DIDA", "TICKTICK", "PYTHON")) or any(b in up for b in blocked):
+            continue
+        env[k] = v
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
+def _acquire_update_lock(lock_path):
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise RuntimeError("已有另一个安装或更新操作正在进行")
+    return fd
+
+
+def _release_update_lock(fd):
+    if fd is None:
+        return
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
 def smoke(folder):
-    subprocess.run([sys.executable, "-B", "-X", "utf8", str(folder / "payload" / "demo.py")],
-                   check=True, timeout=45, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, "-E", "-s", "-B", "-X", "utf8", str(folder / "payload" / "demo.py")],
+                   check=True, timeout=45, stdout=subprocess.DEVNULL, env=_safe_env())
 
 
 def replace(path, content):
@@ -58,40 +106,51 @@ def switch(entries):
         raise
 
 
-def change(source, root, rollback=False):
-    versions = root / "versions"
-    versions.mkdir(parents=True, exist_ok=True)
-    state = root / "current.json"
-    history = json.loads(state.read_bytes()) if state.exists() else []
-    if not isinstance(history, list) or any(not re.fullmatch("[a-f0-9]{64}", n) for n in history):
-        raise ValueError("版本记录异常")
-    if rollback:
-        if len(history) < 2:
-            raise ValueError("没有可回退版本")
-        key = history[1]
-    else:
-        key = check(source)
-    target = versions / key
-    if not rollback and not target.exists():
-        with tempfile.TemporaryDirectory(dir=root) as tmp:
-            stage = Path(tmp) / "release"
-            shutil.copytree(source / "payload", stage / "payload")
-            shutil.copyfile(source / "manifest.json", stage / "manifest.json")
-            if check(stage) != key:
-                raise ValueError("复制校验失败")
-            stage.rename(target)
-    if check(target) != key:
-        raise ValueError("版本目录损坏")
-    smoke(target)
-    dispatch = target / "payload" / "dispatch.py"
-    entries = []
-    if dispatch.exists():
-        entries.append((root / "dispatch.py", dispatch.read_bytes()))
-    entries.append((root / "memory.py", (target / "payload" / "launcher.py").read_bytes()))
-    entries.append((root / "WeChatMemory.pyw", b'import sys,json,pathlib\nr=pathlib.Path(__file__).resolve().parent\nk=json.loads((r/"current.json").read_bytes())[0]\nsys.path.insert(0,str(r/"versions"/k/"payload"))\nfrom window import main\nmain()\n'))
-    entries.append((state, json.dumps(([key] + [n for n in history if n != key])[:2]).encode()))
-    switch(entries)
-    return target / "payload"
+def change(source, root, rollback=False, *, _locked=False):
+    lock_fd = None if _locked else _acquire_update_lock(root / "update.lock")
+    try:
+        versions = root / "versions"
+        versions.mkdir(parents=True, exist_ok=True)
+        state = root / "current.json"
+        history = json.loads(state.read_bytes()) if state.exists() else []
+        if not isinstance(history, list) or any(not re.fullmatch("[a-f0-9]{64}", n) for n in history):
+            raise ValueError("版本记录异常")
+        if rollback:
+            if len(history) < 2:
+                raise ValueError("没有可回退版本")
+            key = history[1]
+        else:
+            key = check(source)
+        target = versions / key
+        if not rollback and not target.exists():
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                stage = Path(tmp) / "release"
+                shutil.copytree(source / "payload", stage / "payload")
+                shutil.copyfile(source / "manifest.json", stage / "manifest.json")
+                if check(stage) != key:
+                    raise ValueError("复制校验失败")
+                stage.rename(target)
+        if check(target) != key:
+            raise ValueError("版本目录损坏")
+        smoke(target)
+        dispatch = target / "payload" / "dispatch.py"
+        entries = []
+        if dispatch.exists():
+            entries.append((root / "dispatch.py", dispatch.read_bytes()))
+        entries.append((root / "memory.py", (target / "payload" / "launcher.py").read_bytes()))
+        entries.append((root / "WeChatMemory.pyw", (
+            b'import sys,json,pathlib,re\n'
+            b'r=pathlib.Path(__file__).resolve().parent\n'
+            b'k=json.loads((r/"current.json").read_bytes())[0]\n'
+            b'if not isinstance(k,str) or not re.fullmatch(r"[a-f0-9]{64}",k): raise SystemExit("invalid version")\n'
+            b'sys.path.insert(0,str(r/"versions"/k/"payload"))\n'
+            b'from window import main\nmain()\n'
+        )))
+        entries.append((state, json.dumps(([key] + [n for n in history if n != key])[:2]).encode()))
+        switch(entries)
+        return target / "payload"
+    finally:
+        _release_update_lock(lock_fd)
 
 
 def cloud_job(root, folder, action):

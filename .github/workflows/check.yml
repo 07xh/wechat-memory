@@ -83,7 +83,7 @@ jobs:
           if-no-files-found: error
 
   publish-windows:
-    if: github.repository == '07xh/wechat-memory' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before == '61390d413efe2e1ac885644713e50aa6fbe0f00f' && github.event.head_commit.message == 'Release Windows desktop with background recovery and audit status'
+    if: github.repository == '07xh/wechat-memory' && startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     needs: windows-package
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -96,21 +96,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Select next stable version
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Validate release tag
         run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' > tags.txt
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' >> tags.txt
           python - <<'PY'
-          import re, os
-          tags = open("tags.txt").read().splitlines()
-          versions = [tuple(map(int,m.groups())) for t in tags if (m:=re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)",t))]
-          major, minor, patch = max(versions,default=(0,0,0))
-          tag = f"v{major}.{minor+1}.0"
-          print("Selected", tag, "existing tags", len(set(tags)))
+          import os, re
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              raise SystemExit(f"Unsupported release tag: {tag}")
           with open(os.environ["GITHUB_ENV"], "a") as env:
-              print("RELEASE_TAG=" + tag,file=env)
+              print("RELEASE_TAG=" + tag, file=env)
           PY
       - name: Package and validate release before publishing
         run: |
@@ -120,7 +114,7 @@ jobs:
           from pathlib import Path
           name = shutil.make_archive("WeChatMemory-Windows", "zip", "bundle")
           with tempfile.TemporaryDirectory() as d:
-              updater.stage(Path(name).read_bytes(),Path(d),tag=os.environ["RELEASE_TAG"])
+              updater.stage(Path(name).read_bytes(), Path(d), tag=os.environ["RELEASE_TAG"])
               install.smoke(Path(d))
           PY
           sha256sum WeChatMemory-Windows.zip | tee SHA256SUMS.txt
@@ -128,7 +122,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$RELEASE_TAG" WeChatMemory-Windows.zip SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "微信记忆 $RELEASE_TAG" --notes '改进群消息对账，临时空页会在原位置重试。工作台显示独立后台心跳、候选及待复核数量。持续空闲时降低远程查询频率。需要 Python 3.12+，可应用内更新或解压运行 Install.cmd。新对账任务支持失败后每隔两分钟重试，最多两次，已有任务需重新注册才会应用此设置。已配对用户可通过 Repair-Background.cmd 修复独立远程查询任务。'
+          gh release create "$RELEASE_TAG" WeChatMemory-Windows.zip SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "微信记忆 $RELEASE_TAG" --generate-notes
       - name: Verify public download using the desktop updater
         run: |
           PYTHONPATH=apps/desktop python - <<'PY'

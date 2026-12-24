@@ -13,7 +13,9 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   }
   const origin = "https://example.test";
   const env = {
-    ADMIN_API_TOKEN: "test-only-".repeat(5), CORS_ORIGINS: origin,
+    ADMIN_API_TOKEN: "test-only-".repeat(5),
+    MCP_API_TOKEN: "mcp-only-".repeat(5),
+    CORS_ORIGINS: origin,
     DB: {
       prepare(sql) {
         const s = db.prepare(sql);
@@ -38,7 +40,7 @@ test("pairing and remote queries work with the migrated SQLite schema", async t 
   async function call(name, args = {}) {
     const { result } = await post("/mcp", {
       jsonrpc: "2.0", method: "tools/call", id: 1, params: { name, arguments: args },
-    });
+    }, env.MCP_API_TOKEN);
     assert.ok(result.structuredContent, JSON.stringify(result.content));
     return result.structuredContent;
   }

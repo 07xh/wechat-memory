@@ -6,6 +6,16 @@ INSTALL_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CFG = Path.home() / "wechat-memory-local.json"
 
 
+MAX_HTTP_BYTES = 262_144
+
+
+def _read_json_limited(response, limit=MAX_HTTP_BYTES):
+    raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("HTTP response too large")
+    return json.loads(raw.decode("utf-8"))
+
+
 def cloud_status():
     try:
         key = cloud_link.token(DEFAULT_CFG)
@@ -21,7 +31,7 @@ def cloud_status():
         with urllib.request.build_opener(remote_worker.NoRedirect()).open(
             req, timeout=10
         ) as res:
-            data = json.load(res)
+            data = _read_json_limited(res)
         if not data.get("ok") or not data.get("device"):
             raise ValueError
         scope = cloud_link.scope(DEFAULT_CFG) or {}
@@ -102,7 +112,7 @@ def open_console(config):
     with urllib.request.build_opener(remote_worker.NoRedirect()).open(
         request, timeout=12
     ) as response:
-        ticket = json.load(response)["ticket"]
+        ticket = _read_json_limited(response)["ticket"]
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
         raise ValueError("Invalid handoff")
     return webbrowser.open(cloud_link.BASE + "/ui#ticket=" + ticket)

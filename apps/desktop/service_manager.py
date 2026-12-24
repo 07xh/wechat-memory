@@ -72,7 +72,7 @@ def migrate_existing_keys_if_needed(data_dir: Path | None = None) -> bool:
     """Safely copy existing local all_keys.json if destination has none. Never logs key content."""
     target_dir = data_dir or default_data_dir()
     target = target_dir / "all_keys.json"
-    if target.is_file():
+    if target.exists() or target.is_symlink():
         return False
     sources = [
         Path.home() / ".wechat-readonly-mcp" / "all_keys.json",
@@ -81,8 +81,19 @@ def migrate_existing_keys_if_needed(data_dir: Path | None = None) -> bool:
     for src in sources:
         if src.is_file() and not src.is_symlink():
             target_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, target)
-            return True
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            try:
+                data = src.read_bytes()
+                fd = os.open(str(target), flags, 0o600)
+                try:
+                    os.write(fd, data)
+                finally:
+                    os.close(fd)
+                return True
+            except FileExistsError:
+                return False
     return False
 
 
@@ -188,7 +199,7 @@ def probe_upstream_status(cmd: list[str], timeout: int = 20) -> dict:
 
 
 class SingleInstanceGuard:
-    """Lightweight single-instance lockfile guard preventing duplicate desktop/worker runs."""
+    """OS-backed single-instance file lock preventing duplicate desktop/worker runs."""
 
     def __init__(self, lock_path: Path):
         self.lock_path = Path(lock_path)
@@ -196,36 +207,48 @@ class SingleInstanceGuard:
 
     def acquire(self) -> bool:
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.lock_path.is_symlink():
+            return False
         try:
-            self._fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
-            os.write(self._fd, f"{os.getpid()}\n".encode("ascii"))
+            fd = os.open(str(self.lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError:
+            return False
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+            self._fd = fd
             return True
-        except FileExistsError:
-            # Check whether the recorded PID is still alive
+        except OSError:
             try:
-                pid_text = self.lock_path.read_text(encoding="ascii").strip()
-                pid = int(pid_text)
-                if pid > 0 and _pid_alive(pid):
-                    return False
-            except (OSError, ValueError):
-                pass
-            try:
-                self.lock_path.unlink(missing_ok=True)
-                self._fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
-                os.write(self._fd, f"{os.getpid()}\n".encode("ascii"))
-                return True
+                os.close(fd)
             except OSError:
-                return False
+                pass
+            return False
 
     def release(self) -> None:
         if self._fd is not None:
-            try:
-                os.close(self._fd)
-            except OSError:
-                pass
+            fd = self._fd
             self._fd = None
             try:
-                self.lock_path.unlink(missing_ok=True)
+                if sys.platform == "win32":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
             except OSError:
                 pass
 
@@ -254,6 +277,8 @@ def _pid_alive(pid: int) -> bool:
             ctypes.windll.kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
+        return True
+    except PermissionError:
         return True
     except OSError:
         return False
