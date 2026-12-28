@@ -28,6 +28,15 @@ TASK_RULES = (
 
 SUPPLEMENT_ACTION = re.compile(r"补充说明|补充通知|补充一下|另附|附加说明|地点改为|教室改为|时间改为", re.I)
 
+# A meeting preparation note is not a new meeting or a submission deadline.
+MEETING_KIND = re.compile(r"班会|年级大会|例会|会议")
+MEETING_ANNOUNCEMENT = re.compile(r"(?:召开|举行|组织召开)[^，,。！？!?；;\n]{0,30}(?:班会|年级大会|例会|会议)")
+MEETING_PREPARATION = re.compile(
+    r"(?:记得|请|务必|必须|需要|别忘了)[^，,。！？!?；;\n]{0,15}(?:带|携带|自备)"
+    r"|(?:现场|当场)[^，,。！？!?；;\n]{0,15}(?:填表|填[^，,。！？!?；;\n]{0,8}表格?)"
+)
+SEPARATE_DEADLINE = re.compile(r"截止|截至|不晚于|最迟|之前|以前|班会前|会前|点前|[：:]\d{2}前|提前(?:提交|上交)|在线提交")
+
 IGNORE_TASK_WORDS = re.compile(r"已收齐", re.I)
 
 CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开展|无需提交|不需要提交|不用提交|不必提交|(?:不用|无需|不必)(?:再)?交了|无需报名|不需要报名|不用报名|不再收取", re.I)
@@ -454,6 +463,12 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
         return None
     rules = rules if isinstance(rules, dict) else {}
     action = _event_action(text)
+    meeting_announcement = bool(MEETING_ANNOUNCEMENT.search(text))
+    meeting_followup = (action == "create" and not meeting_announcement
+                        and bool(MEETING_KIND.search(text) and MEETING_PREPARATION.search(text))
+                        and not SEPARATE_DEADLINE.search(text))
+    if meeting_followup:
+        action = "correct"
     if _non_actionable_personal_message(text, action):
         return None
     folded = text.casefold()
@@ -472,6 +487,8 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
     elif "报名截止" in text and re.search(r"朋辈课堂|辅导课|讲座|分享会", text):
         kind = "signup"
     elif re.search(r"大赛|竞赛|比赛", text) and re.search(r"作品提交|作品征集", text):
+        kind = "activity"
+    elif (meeting_announcement and not SEPARATE_DEADLINE.search(text)) or meeting_followup:
         kind = "activity"
     elif practice_notice:
         kind = "homework"
@@ -504,12 +521,17 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
     deadline = ({"precision": "unknown"} if practice_notice and "每周" in text
                 and not re.search(r"截止|截至|最迟|之前|以前|\d[点时：:]", text)
                 else due_date(text, sent_ts))
+    if meeting_followup:
+        # The referenced meeting's time is not a deadline for the reminder.
+        deadline = {"precision": "unknown"}
     # A reminder with competing deadlines or exceptions needs human interpretation.
     dates = set(re.findall(r"(?:周|星期)[一二三四五六日天]|今天|明天|后天|\d{1,2}月\d{1,2}日", text))
     clocks = set(re.findall(r"\d{1,2}[:：]\d{2}|[零一二两三四五六七八九十0-9]{1,3}点(?:半|\d{1,2}分)?", text))
     ambiguous = (len(dates) > 1 or len(clocks) > 1 or len(re.findall(r"(?:上午|下午|晚上|中午|早上)", text)) > 1 or
                  bool(re.search(r"暂定|待定|另行通知|以最终|暂缓|已收齐|除.{1,16}外|[？?]", text)))
     manual = ambiguous or (practice_notice and deadline["precision"] == "unknown") or short_update
+    manual = manual or meeting_followup or (
+        meeting_announcement and kind == "activity" and not deadline.get("time"))
     return {
         "kind": kind,
         "action": action,
